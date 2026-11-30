@@ -58,10 +58,21 @@ final myHouseholdProvider = FutureProvider<Household?>((ref) async {
   }
 });
 
+final pendingHouseholdJoinProvider =
+    FutureProvider.autoDispose<HouseholdJoinStatus?>((ref) async {
+      final change = ref.watch(householdChangeProvider);
+      if (change != null) await change;
+      return ref.watch(householdRepositoryProvider).getJoinRequest();
+    });
+
 Map<String, dynamic> _householdToJson(Household h) => {
   'id': h.id,
   'name': h.name,
   'inviteCode': h.inviteCode,
+  'inviteCodeExpiresAt': h.inviteCodeExpiresAt,
+  'joinRequests': h.joinRequests
+      .map((request) => {'id': request.id, 'nickname': request.nickname})
+      .toList(),
   'members': h.members
       .map(
         (m) => {

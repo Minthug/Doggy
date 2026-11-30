@@ -94,6 +94,10 @@ void main() {
                   Response(requestOptions: options, data: household()),
                 );
               }
+            } else if (options.path == '/api/households/join-request') {
+              handler.resolve(
+                Response(requestOptions: options, statusCode: 204),
+              );
             } else {
               handler.resolve(Response(requestOptions: options, data: []));
             }

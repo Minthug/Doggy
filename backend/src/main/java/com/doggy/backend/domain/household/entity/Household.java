@@ -8,6 +8,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -30,6 +32,8 @@ public class Household extends BaseEntity {
     @Column(nullable = false, unique = true, length = 20)
     private String inviteCode;
 
+    private LocalDateTime inviteCodeExpiresAt;
+
     @OneToMany(mappedBy = "household", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<HouseholdMember> members = new ArrayList<>();
 
@@ -37,10 +41,21 @@ public class Household extends BaseEntity {
     public Household(String name) {
         this.name = name;
         this.inviteCode = generateCode();
+        this.inviteCodeExpiresAt = LocalDateTime.now(ZoneId.of("Asia/Seoul")).plusMinutes(30);
     }
 
     public void refreshInviteCode() {
         this.inviteCode = generateCode();
+        this.inviteCodeExpiresAt = LocalDateTime.now(ZoneId.of("Asia/Seoul")).plusMinutes(30);
+    }
+
+    public boolean hasValidInviteCode() {
+        return inviteCodeExpiresAt != null
+                && inviteCodeExpiresAt.isAfter(LocalDateTime.now(ZoneId.of("Asia/Seoul")));
+    }
+
+    public void revokeInviteCode() {
+        inviteCodeExpiresAt = null;
     }
 
     private static String generateCode() {

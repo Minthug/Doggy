@@ -5,6 +5,13 @@ import com.doggy.backend.domain.household.dto.CreateHouseholdRequest;
 import com.doggy.backend.domain.household.dto.HouseholdIdCache;
 import com.doggy.backend.domain.household.dto.HouseholdResponse;
 import com.doggy.backend.domain.household.dto.JoinHouseholdRequest;
+import com.doggy.backend.domain.household.dto.HouseholdJoinRequestResponse;
+import com.doggy.backend.domain.household.entity.HouseholdJoinRequest;
+import com.doggy.backend.domain.household.repository.HouseholdJoinRequestRepository;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
 import com.doggy.backend.domain.household.entity.Household;
 import com.doggy.backend.domain.household.entity.HouseholdMember;
 import com.doggy.backend.domain.household.entity.HouseholdMember.Role;
@@ -25,6 +32,7 @@ public class HouseholdService {
     private final HouseholdMemberRepository householdMemberRepository;
     private final UserRepository userRepository;
     private final DogRepository dogRepository;
+    private final HouseholdJoinRequestRepository joinRequestRepository;
 
     @Transactional(readOnly = true)
     public HouseholdIdCache findHouseholdIdByUserId(Long userId) {
@@ -43,8 +51,8 @@ public class HouseholdService {
             throw BusinessException.badRequest("이미 가구에 속해 있습니다");
         }
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> BusinessException.notFound("유저를 찾을 수 없습니다"));
+        User user = lockUser(userId);
+        ensureCanJoin(userId);
 
         Household household = Household.builder()
                 .name(request.name())
@@ -62,40 +70,130 @@ public class HouseholdService {
         // 오너의 기존 강아지들을 가구에 연결
         dogRepository.findAllByUserId(userId).forEach(dog -> dog.assignHousehold(household));
 
-        return HouseholdResponse.from(household);
+        return response(household, userId);
     }
 
     @Transactional(readOnly = true)
     public HouseholdResponse getMyHousehold(Long userId) {
         Household household = householdRepository.findByUserId(userId)
                 .orElseThrow(() -> BusinessException.notFound("가구를 찾을 수 없습니다"));
-        return HouseholdResponse.from(household);
+        return response(household, userId);
     }
 
     @Transactional
-    public HouseholdResponse join(Long userId, JoinHouseholdRequest request) {
+    public HouseholdJoinRequestResponse join(Long userId, JoinHouseholdRequest request) {
         if (householdRepository.findByUserId(userId).isPresent()) {
             throw BusinessException.badRequest("이미 가구에 속해 있습니다");
         }
-
         Household household = householdRepository.findByInviteCodeForUpdate(request.inviteCode().toUpperCase())
-                .orElseThrow(() -> BusinessException.notFound("유효하지 않은 초대 코드입니다"));
+                .filter(Household::hasValidInviteCode)
+                .orElseThrow(() -> BusinessException.notFound("유효하지 않거나 만료된 초대 코드입니다"));
+        User user = lockUser(userId);
+        ensureCanJoin(userId);
+        if (!household.hasValidInviteCode()) {
+            throw BusinessException.notFound("유효하지 않거나 만료된 초대 코드입니다");
+        }
+        HouseholdJoinRequest pending = joinRequestRepository.save(new HouseholdJoinRequest(household, user));
+        household.revokeInviteCode();
+        return HouseholdJoinRequestResponse.from(pending);
+    }
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> BusinessException.notFound("유저를 찾을 수 없습니다"));
+    @Transactional(readOnly = true)
+    public Optional<HouseholdJoinRequestResponse> getJoinRequest(Long userId) {
+        return joinRequestRepository.findByUserId(userId)
+                .filter(request -> !request.isExpired()).map(HouseholdJoinRequestResponse::from);
+    }
 
-        HouseholdMember member = HouseholdMember.builder()
-                .household(household)
-                .user(user)
-                .role(Role.MEMBER)
-                .build();
+    @Transactional
+    public void cancelJoinRequest(Long userId) {
+        var pending = joinRequestRepository.findByUserId(userId);
+        if (pending.isEmpty()) return;
+        Long householdId = pending.get().getHousehold().getId();
+        lockHousehold(householdId);
+        joinRequestRepository.findByIdAndHouseholdId(pending.get().getId(), householdId)
+                .ifPresent(joinRequestRepository::delete);
+    }
+
+    @Transactional
+    public HouseholdResponse approveJoinRequest(Long userId, Long requestId) {
+        Household household = findHouseholdForUpdate(userId);
+        requireOwner(household, userId);
+        HouseholdJoinRequest pending = findJoinRequest(household, requestId);
+        User applicant = lockUser(pending.getUser().getId());
+        if (pending.isExpired()) throw BusinessException.badRequest("만료된 가입 신청입니다");
+        if (householdRepository.findByUserId(applicant.getId()).isPresent()) {
+            throw BusinessException.badRequest("이미 다른 가족에 가입한 사용자입니다");
+        }
+        HouseholdMember member = HouseholdMember.builder().household(household)
+                .user(applicant).role(Role.MEMBER).build();
         householdMemberRepository.save(member);
         household.getMembers().add(member);
+        dogRepository.findAllByUserId(applicant.getId()).forEach(dog -> dog.assignHousehold(household));
+        joinRequestRepository.delete(pending);
+        joinRequestRepository.flush();
+        return response(household, userId);
+    }
 
-        // 기존에 가지고 있던 강아지들을 가구에 연결
-        dogRepository.findAllByUserId(userId).forEach(dog -> dog.assignHousehold(household));
+    @Transactional
+    public HouseholdResponse rejectJoinRequest(Long userId, Long requestId) {
+        Household household = findHouseholdForUpdate(userId);
+        requireOwner(household, userId);
+        joinRequestRepository.delete(findJoinRequest(household, requestId));
+        joinRequestRepository.flush();
+        return response(household, userId);
+    }
 
-        return HouseholdResponse.from(household);
+    @Transactional
+    public HouseholdResponse removeMember(Long userId, Long targetUserId) {
+        Household household = findHouseholdForUpdate(userId);
+        requireOwner(household, userId);
+        HouseholdMember target = householdMemberRepository
+                .findByHouseholdIdAndUserId(household.getId(), targetUserId)
+                .orElseThrow(() -> BusinessException.notFound("가족 구성원을 찾을 수 없습니다"));
+        if (target.getRole() == Role.OWNER || userId.equals(targetUserId)) {
+            throw BusinessException.badRequest("관리자는 내보낼 수 없습니다. 먼저 권한을 위임해 주세요");
+        }
+        household.getMembers().remove(target);
+        dogRepository.findAllByUserId(targetUserId).forEach(dog -> dog.assignHousehold(null));
+        household.revokeInviteCode();
+        householdMemberRepository.flush();
+        return response(household, userId);
+    }
+
+    private HouseholdJoinRequest findJoinRequest(Household household, Long requestId) {
+        return joinRequestRepository.findByIdAndHouseholdId(requestId, household.getId())
+                .orElseThrow(() -> BusinessException.notFound("가입 신청을 찾을 수 없습니다"));
+    }
+
+    private void requireOwner(Household household, Long userId) {
+        var member = householdMemberRepository.findByHouseholdIdAndUserId(household.getId(), userId);
+        if (member.isEmpty() || member.get().getRole() != Role.OWNER) {
+            throw BusinessException.forbidden("가족 관리자만 처리할 수 있습니다");
+        }
+    }
+
+    private User lockUser(Long userId) {
+        return userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> BusinessException.notFound("유저를 찾을 수 없습니다"));
+    }
+
+    private void ensureCanJoin(Long userId) {
+        if (householdRepository.findByUserId(userId).isPresent()) {
+            throw BusinessException.badRequest("이미 가구에 속해 있습니다");
+        }
+        joinRequestRepository.findByUserId(userId).ifPresent(pending -> {
+            if (!pending.isExpired()) throw BusinessException.badRequest("이미 승인 대기 중인 가입 신청이 있습니다");
+            joinRequestRepository.delete(pending);
+            joinRequestRepository.flush();
+        });
+    }
+
+    private HouseholdResponse response(Household household, Long userId) {
+        boolean owner = household.getMembers().stream().anyMatch(member ->
+                member.getUser().getId().equals(userId) && member.getRole() == Role.OWNER);
+        var requests = owner ? joinRequestRepository.findAllByHouseholdIdAndExpiresAtAfterOrderByCreatedAtAsc(
+                household.getId(), LocalDateTime.now(ZoneId.of("Asia/Seoul"))) : List.<HouseholdJoinRequest>of();
+        return HouseholdResponse.from(household, userId, requests);
     }
 
     @Transactional
@@ -104,10 +202,10 @@ public class HouseholdService {
 
         HouseholdMember member = householdMemberRepository
                 .findByHouseholdIdAndUserId(household.getId(), userId)
-                .orElseThrow(() -> BusinessException.unauthorized("권한이 없습니다"));
+                .orElseThrow(() -> BusinessException.forbidden("권한이 없습니다"));
 
         if (member.getRole() != Role.OWNER) {
-            throw BusinessException.unauthorized("오너만 초대 코드를 재발급할 수 있습니다");
+            throw BusinessException.forbidden("오너만 초대 코드를 재발급할 수 있습니다");
         }
 
         household.refreshInviteCode();
@@ -134,7 +232,8 @@ public class HouseholdService {
         }
         owner.changeRole(Role.MEMBER);
         target.changeRole(Role.OWNER);
-        return HouseholdResponse.from(household);
+        household.revokeInviteCode();
+        return response(household, userId);
     }
 
     private Household findHouseholdForUpdate(Long userId) {
@@ -160,7 +259,8 @@ public class HouseholdService {
             throw BusinessException.badRequest("다른 멤버가 있을 때 오너는 탈퇴할 수 없습니다. 가족 관리에서 관리자 권한을 위임해 주세요");
         }
 
-        householdMemberRepository.deleteByHouseholdIdAndUserId(household.getId(), userId);
+        household.getMembers().remove(member);
+        household.revokeInviteCode();
 
         // 탈퇴한 유저의 강아지에서 가구 연결 해제
         dogRepository.findAllByUserId(userId).forEach(dog -> dog.assignHousehold(null));

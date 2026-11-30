@@ -19,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
@@ -37,6 +38,7 @@ class HouseholdServiceTest {
     @Mock HouseholdMemberRepository householdMemberRepository;
     @Mock UserRepository userRepository;
     @Mock DogRepository dogRepository;
+    @Mock com.doggy.backend.domain.household.repository.HouseholdJoinRequestRepository joinRequestRepository;
 
     @InjectMocks HouseholdService householdService;
 
@@ -71,7 +73,7 @@ class HouseholdServiceTest {
         void success_createHousehold() {
             User user = makeUser(1L);
             given(householdRepository.findByUserId(1L)).willReturn(Optional.empty());
-            given(userRepository.findById(1L)).willReturn(Optional.of(user));
+            given(userRepository.findByIdForUpdate(1L)).willReturn(Optional.of(user));
             given(householdRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
             given(householdMemberRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
             given(dogRepository.findAllByUserId(1L)).willReturn(List.of());
@@ -106,23 +108,25 @@ class HouseholdServiceTest {
 
             assertThatThrownBy(() -> householdService.join(2L, new JoinHouseholdRequest("FFFFFFFFFFFFFFFFFFFF")))
                     .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("유효하지 않은 초대 코드입니다");
+                    .hasMessageContaining("초대 코드");
         }
 
         @Test
-        @DisplayName("정상 참가 시 MEMBER 역할로 추가")
+        @DisplayName("정상 초대 코드는 가입 대기 신청만 만들고 가족 권한은 주지 않음")
         void success_joinHousehold() {
             User user = makeUser(2L);
             Household household = makeHousehold(10L, "우리집");
             given(householdRepository.findByUserId(2L)).willReturn(Optional.empty());
             given(householdRepository.findByInviteCodeForUpdate(household.getInviteCode())).willReturn(Optional.of(household));
-            given(userRepository.findById(2L)).willReturn(Optional.of(user));
-            given(householdMemberRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
-            given(dogRepository.findAllByUserId(2L)).willReturn(List.of());
+            given(userRepository.findByIdForUpdate(2L)).willReturn(Optional.of(user));
+            given(joinRequestRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
             householdService.join(2L, new JoinHouseholdRequest(household.getInviteCode()));
 
-            verify(householdMemberRepository).save(argThat(m -> m.getRole() == Role.MEMBER));
+            verify(joinRequestRepository).save(any());
+            verify(householdMemberRepository, never()).save(any());
+            verify(dogRepository, never()).findAllByUserId(2L);
+            assertThat(household.hasValidInviteCode()).isFalse();
         }
     }
 
@@ -135,6 +139,7 @@ class HouseholdServiceTest {
         void fail_memberCannotRefresh() {
             User user = makeUser(1L);
             Household household = makeHousehold(10L, "우리집");
+            String oldCode = household.getInviteCode();
             HouseholdMember member = HouseholdMember.builder()
                     .household(household).user(user).role(Role.MEMBER).build();
 
@@ -144,7 +149,26 @@ class HouseholdServiceTest {
 
             assertThatThrownBy(() -> householdService.refreshInviteCode(1L))
                     .isInstanceOf(BusinessException.class)
-                    .hasMessageContaining("오너만 초대 코드를 재발급할 수 있습니다");
+                    .hasMessageContaining("오너만 초대 코드를 재발급할 수 있습니다")
+                    .satisfies(error -> assertThat(((BusinessException) error).getStatus())
+                            .isEqualTo(HttpStatus.FORBIDDEN));
+            assertThat(household.getInviteCode()).isEqualTo(oldCode);
+        }
+
+        @Test
+        @DisplayName("멤버십이 확인되지 않으면 403으로 거절하고 초대 코드를 유지")
+        void fail_missingMembershipCannotRefresh() {
+            Household household = makeHousehold(10L, "우리집");
+            String oldCode = household.getInviteCode();
+            given(householdRepository.findByUserId(1L)).willReturn(Optional.of(household));
+            given(householdRepository.findByIdForUpdate(10L)).willReturn(Optional.of(household));
+            given(householdMemberRepository.findByHouseholdIdAndUserId(10L, 1L)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> householdService.refreshInviteCode(1L))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(error -> assertThat(((BusinessException) error).getStatus())
+                            .isEqualTo(HttpStatus.FORBIDDEN));
+            assertThat(household.getInviteCode()).isEqualTo(oldCode);
         }
 
         @Test

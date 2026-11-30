@@ -109,6 +109,7 @@ void main() {
     ) async {
       var member = scenario.startsWith('leave');
       var failReads = false;
+      var pending = false;
       final late = Completer<void>();
       final calls = <String, int>{};
       List<Map<String, dynamic>> dogs(bool shared) => [
@@ -138,6 +139,22 @@ void main() {
                 fail(400);
                 return;
               }
+              if (path == '/api/households/join') {
+                pending = true;
+                handler.resolve(
+                  Response(
+                    requestOptions: options,
+                    data: {
+                      'id': 9,
+                      'householdName': '공유 가족',
+                      'expiresAt': DateTime.now()
+                          .add(const Duration(hours: 24))
+                          .toIso8601String(),
+                    },
+                  ),
+                );
+                return;
+              }
               member = options.method != 'DELETE';
               failReads = scenario == 'leave-retry';
               handler.resolve(Response(requestOptions: options, data: _family));
@@ -155,7 +172,24 @@ void main() {
               return;
             }
             dynamic data;
-            if (path == '/api/households/me') {
+            if (path == '/api/households/join-request') {
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  statusCode: pending ? 200 : 204,
+                  data: pending
+                      ? {
+                          'id': 9,
+                          'householdName': '공유 가족',
+                          'expiresAt': DateTime.now()
+                              .add(const Duration(hours: 24))
+                              .toIso8601String(),
+                        }
+                      : null,
+                ),
+              );
+              return;
+            } else if (path == '/api/households/me') {
               if (!shared) {
                 fail(404);
                 return;
@@ -240,10 +274,18 @@ void main() {
       }
       await tester.pumpAndSettle();
       if (scenario == 'join-failed') {
-        expect(find.text('유효하지 않은 초대 코드입니다'), findsOneWidget);
+        expect(find.text('유효하지 않거나 만료된 초대 코드입니다'), findsOneWidget);
         expect(calls['GET /api/walks'], 1);
         expect(container.read(myDogsProvider).requireValue.length, 1);
         return;
+      }
+      if (scenario == 'join') {
+        expect(find.text('가족 가입 승인 대기 중'), findsOneWidget);
+        expect(container.read(myHouseholdProvider).requireValue, isNull);
+        member = true;
+        pending = false;
+        await tester.tap(find.text('승인 상태 새로고침'));
+        await tester.pumpAndSettle();
       }
       if (scenario == 'leave-retry') {
         expect(find.text('가족 정보를 불러오지 못했어요.'), findsOneWidget);
@@ -291,7 +333,10 @@ void main() {
         await LocalCache.read('1_my_household'),
         member ? isNotNull : isNull,
       );
-      expect(calls['GET /api/walks'], scenario == 'leave-retry' ? 3 : 2);
+      expect(
+        calls['GET /api/walks'],
+        (scenario == 'leave-retry' || scenario == 'join') ? 3 : 2,
+      );
       expect(tester.takeException(), isNull);
     });
   }

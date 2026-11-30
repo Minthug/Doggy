@@ -12,7 +12,8 @@ import java.time.LocalDateTime;
 @Entity
 @Table(
     name = "household_members",
-    uniqueConstraints = @UniqueConstraint(columnNames = {"household_id", "user_id"})
+    uniqueConstraints = {@UniqueConstraint(columnNames = {"household_id", "user_id"}),
+        @UniqueConstraint(name = "uq_household_member_user", columnNames = "user_id")}
 )
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

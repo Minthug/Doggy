@@ -41,6 +41,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
       container.read(householdChangeProvider.notifier).state = ready.future;
       container.invalidate(myHouseholdProvider);
       container.invalidate(myDogsProvider);
+      container.invalidate(pendingHouseholdJoinProvider);
       try {
         await Future.wait([clearHouseholdCache(), clearDogsCache()]);
         ready.complete();
@@ -58,6 +59,13 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
           '가족 관리',
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
+        actions: [
+          IconButton(
+            onPressed: refresh,
+            icon: const Icon(Icons.refresh),
+            tooltip: '가족 정보 새로고침',
+          ),
+        ],
       ),
       body: householdAsync.when(
         skipLoadingOnRefresh: false,
@@ -87,6 +95,70 @@ class _NoHouseholdView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final pending = ref.watch(pendingHouseholdJoinProvider);
+    if (pending.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (pending.hasError) {
+      return Center(
+        child: TextButton(
+          onPressed: onRefresh,
+          child: const Text('가입 신청 상태 다시 불러오기'),
+        ),
+      );
+    }
+    final request = pending.valueOrNull;
+    if (request != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.hourglass_top,
+                size: 48,
+                color: Color(0xFF4CAF50),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                '가족 가입 승인 대기 중',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '${request.householdName} 관리자의 승인을 기다리고 있어요.\n승인 전에는 가족 정보가 공유되지 않아요.\n가입 신청은 24시간 후 만료돼요.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: onRefresh,
+                child: const Text('승인 상태 새로고침'),
+              ),
+              TextButton(
+                onPressed: () async {
+                  try {
+                    await ref
+                        .read(householdRepositoryProvider)
+                        .cancelJoinRequest();
+                    await onRefresh();
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('신청을 취소하지 못했어요. 다시 시도해 주세요.'),
+                        ),
+                      );
+                    }
+                  }
+                },
+                child: const Text('신청 취소'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -232,7 +304,7 @@ class _NoHouseholdView extends ConsumerWidget {
                       content: Text(
                         tooManyRequests
                             ? '참여 시도가 너무 많아요. 잠시 후 다시 시도해 주세요.'
-                            : '유효하지 않은 초대 코드입니다',
+                            : '유효하지 않거나 만료된 초대 코드입니다',
                       ),
                     ),
                   );
@@ -303,43 +375,63 @@ class _HouseholdViewState extends ConsumerState<_HouseholdView> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  '초대 코드',
-                  style: TextStyle(color: Colors.grey, fontSize: 13),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.household.inviteCode,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1,
-                          color: Color(0xFF4CAF50),
+                if (isOwner) ...[
+                  const Text(
+                    '초대 코드',
+                    style: TextStyle(color: Colors.grey, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.household.hasValidInviteCode
+                              ? widget.household.inviteCode!
+                              : '사용 가능한 코드가 없어요',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1,
+                            color: Color(0xFF4CAF50),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.copy,
-                        size: 20,
-                        color: Colors.grey,
+                      const SizedBox(width: 8),
+                      IconButton(
+                        icon: const Icon(
+                          Icons.copy,
+                          size: 20,
+                          color: Colors.grey,
+                        ),
+                        onPressed: !widget.household.hasValidInviteCode
+                            ? null
+                            : () {
+                                Clipboard.setData(
+                                  ClipboardData(
+                                    text: widget.household.inviteCode!,
+                                  ),
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('초대 코드가 복사됐습니다'),
+                                  ),
+                                );
+                              },
                       ),
-                      onPressed: () {
-                        Clipboard.setData(
-                          ClipboardData(text: widget.household.inviteCode),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('초대 코드가 복사됐습니다')),
-                        );
-                      },
+                    ],
+                  ),
+                  if (widget.household.hasValidInviteCode)
+                    Text(
+                      '${widget.household.inviteExpiry!.hour.toString().padLeft(2, '0')}:${widget.household.inviteExpiry!.minute.toString().padLeft(2, '0')}까지 사용 가능',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
-                  ],
-                ),
+                  const Text(
+                    '30분 유효 · 한 번의 가입 신청에만 사용해요.',
+                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                  ),
+                ] else
+                  const Text('초대와 가입 승인은 가족 관리자가 진행해요.'),
                 // 오너만 코드 재발급 가능
                 if (isOwner)
                   TextButton(
@@ -356,6 +448,36 @@ class _HouseholdViewState extends ConsumerState<_HouseholdView> {
           ),
 
           const SizedBox(height: 16),
+
+          if (isOwner && widget.household.joinRequests.isNotEmpty) ...[
+            const Text(
+              '가입 승인 대기',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            for (final request in widget.household.joinRequests)
+              ListTile(
+                title: Text(request.nickname),
+                subtitle: const Text('승인 전에는 가족 정보에 접근할 수 없어요.'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      onPressed: _transferring
+                          ? null
+                          : () => _confirmJoinRequest(context, request, false),
+                      child: const Text('거절'),
+                    ),
+                    TextButton(
+                      onPressed: _transferring
+                          ? null
+                          : () => _confirmJoinRequest(context, request, true),
+                      child: const Text('승인'),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 16),
+          ],
 
           // 멤버 목록
           Container(
@@ -388,6 +510,9 @@ class _HouseholdViewState extends ConsumerState<_HouseholdView> {
                     onTransfer: isOwner && !member.isOwner && !_transferring
                         ? () => _confirmTransfer(context, member)
                         : null,
+                    onRemove: isOwner && !member.isOwner && !_transferring
+                        ? () => _confirmRemove(context, member)
+                        : null,
                   ),
                 ),
               ],
@@ -419,6 +544,97 @@ class _HouseholdViewState extends ConsumerState<_HouseholdView> {
     );
   }
 
+  Future<void> _confirmJoinRequest(
+    BuildContext context,
+    HouseholdJoinApplicant request,
+    bool approve,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(approve ? '가입 승인' : '가입 거절'),
+        content: Text(
+          '${request.nickname}님의 가입을 ${approve ? '승인' : '거절'}할까요?${approve ? '\n승인 후 반려견 정보와 새로 시작한 산책 기록을 공유하게 돼요.' : ''}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('취소'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(approve ? '승인하기' : '거절하기'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _performAction(
+      () => approve
+          ? ref.read(householdRepositoryProvider).approveJoinRequest(request.id)
+          : ref.read(householdRepositoryProvider).rejectJoinRequest(request.id),
+      '가입 신청을 처리하지 못했어요. 다시 시도해 주세요.',
+    );
+  }
+
+  Future<void> _confirmRemove(
+    BuildContext context,
+    HouseholdMember target,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('가족에서 내보내기'),
+        content: Text(
+          '${target.nickname}님을 가족에서 내보낼까요?\n이후 가족 반려견과 산책 기록을 새로 조회할 수 없어요. 이 보호자가 등록한 반려견은 가족 공유에서 제외돼요.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('취소'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('내보내기'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _performAction(
+      () => ref.read(householdRepositoryProvider).removeMember(target.userId),
+      '구성원을 내보내지 못했어요. 다시 시도해 주세요.',
+    );
+  }
+
+  Future<void> _performAction(
+    Future<void> Function() action,
+    String failure,
+  ) async {
+    if (_transferring) return;
+    final refresh = widget.onRefresh;
+    setState(() => _transferring = true);
+    try {
+      await action();
+      await refresh();
+    } on DioException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(failure)));
+      }
+      if ([400, 403, 404].contains(error.response?.statusCode)) await refresh();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(failure)));
+      }
+    } finally {
+      if (mounted) setState(() => _transferring = false);
+    }
+  }
+
   Future<void> _confirmTransfer(
     BuildContext context,
     HouseholdMember target,
@@ -445,9 +661,10 @@ class _HouseholdViewState extends ConsumerState<_HouseholdView> {
     );
     if (confirmed != true || !mounted || _transferring) return;
     setState(() => _transferring = true);
+    final refresh = widget.onRefresh;
     try {
       await ref.read(householdRepositoryProvider).transferOwner(target.userId);
-      await widget.onRefresh();
+      await refresh();
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -482,9 +699,10 @@ class _HouseholdViewState extends ConsumerState<_HouseholdView> {
       ),
     );
     if (confirmed != true) return;
+    final refresh = widget.onRefresh;
     try {
       await ref.read(householdRepositoryProvider).refreshInviteCode();
-      await widget.onRefresh();
+      await refresh();
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(
@@ -513,9 +731,10 @@ class _HouseholdViewState extends ConsumerState<_HouseholdView> {
       ),
     );
     if (confirmed != true) return;
+    final refresh = widget.onRefresh;
     try {
       await ref.read(householdRepositoryProvider).leave();
-      await widget.onRefresh();
+      await refresh();
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(
@@ -530,7 +749,8 @@ class _MemberRow extends StatelessWidget {
   final HouseholdMember member;
 
   final VoidCallback? onTransfer;
-  const _MemberRow({required this.member, this.onTransfer});
+  final VoidCallback? onRemove;
+  const _MemberRow({required this.member, this.onTransfer, this.onRemove});
 
   @override
   Widget build(BuildContext context) {
@@ -574,6 +794,14 @@ class _MemberRow extends StatelessWidget {
           ),
           if (onTransfer != null)
             TextButton(onPressed: onTransfer, child: const Text('관리자 위임')),
+          if (onRemove != null)
+            IconButton(
+              onPressed: onRemove,
+              icon: const Icon(Icons.person_remove_outlined),
+              tooltip: '${member.nickname} 내보내기',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 48),
+            ),
         ],
       ),
     );
