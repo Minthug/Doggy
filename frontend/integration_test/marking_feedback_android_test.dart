@@ -26,6 +26,12 @@ class _DummyWalkRepository extends WalkRepository {
     'distanceMeters': 480,
     'durationSeconds': 300,
     'status': 'COMPLETED',
+    'routeGeoJson':
+        '{"type":"LineString","coordinates":[[126.943,37.217],[126.944,37.218],[126.945,37.219]]}',
+    if (savedAnswers?.values.contains(true) ?? false)
+      'markingSpots': [
+        {'id': 10, 'lat': 37.218, 'lng': 126.944, 'visitCount': 1},
+      ],
     'dogs': [
       {'id': 3, 'name': '보리'},
     ],
@@ -86,13 +92,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final initialRouteMap = tester.element(find.byType(NaverMap));
     final open = find.text('마킹 후보 1곳 확인하기');
     await tester.ensureVisible(open);
     await tester.tap(open);
     await tester.pumpAndSettle();
     expect(find.text('마킹한 곳이 있나요?'), findsOneWidget);
     expect(find.byType(NaverMap), findsNWidgets(2));
-    await tester.tap(find.text('지도에서 보기'));
+    await tester.tap(find.widgetWithText(ChoiceChip, '1번'));
+    await tester.tap(find.text('전체 경로').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('이번에는 건너뛰기'));
     await tester.pumpAndSettle();
@@ -105,6 +113,10 @@ void main() {
     await tester.tap(find.text('확인 저장'));
     await tester.pumpAndSettle();
 
+    expect(
+      identical(initialRouteMap, tester.element(find.byType(NaverMap))),
+      isFalse,
+    );
     expect(repository.savedAnswers, {'android-dummy-1': true});
     expect(repository.savedDogIds, [3]);
     expect(open, findsNothing);
@@ -135,27 +147,15 @@ void main() {
 
       for (var index = 0; index < count; index++) {
         final time = find.textContaining('12:0${index + 1} 무렵');
-        await tester.scrollUntilVisible(
-          time,
-          120,
-          scrollable: find.descendant(
-            of: find.byType(ListView),
-            matching: find.byType(Scrollable),
-          ),
-        );
-        await tester.pumpAndSettle();
-        final tile = find.ancestor(of: time, matching: find.byType(Row)).first;
-        await tester.tap(
-          find.descendant(of: tile, matching: find.text('지도에서 보기')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: tile,
-            matching: find.widgetWithText(ChoiceChip, '아니에요'),
-          ),
-        );
+        expect(time, findsOneWidget);
+        await tester.tap(find.widgetWithText(ChoiceChip, '${index + 1}번'));
+        await tester.tap(find.text('전체 경로').last);
+        await tester.tap(find.widgetWithText(ChoiceChip, '아니에요'));
         await tester.pump();
+        if (index < count - 1) {
+          await tester.tap(find.text('다음 장소'));
+          await tester.pumpAndSettle();
+        }
       }
 
       await tester.tap(find.text('확인 저장'));

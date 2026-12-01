@@ -140,17 +140,9 @@ void main() {
     expect(find.text('마킹한 곳이 있나요?'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, '했어요').first);
     await tester.pump();
-    await tester.scrollUntilVisible(
-      find.textContaining('12:02 무렵'),
-      120,
-      scrollable: find.descendant(
-        of: find.byType(ListView),
-        matching: find.byType(Scrollable),
-      ),
-    );
+    await tester.tap(find.text('다음 장소'));
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView), const Offset(0, -180));
-    await tester.pumpAndSettle();
+    expect(find.textContaining('12:02 무렵'), findsOneWidget);
     await tester.tap(find.widgetWithText(ChoiceChip, '아니에요').last);
     await tester.pump();
     await tester.tap(find.text('확인 저장'));
@@ -197,12 +189,13 @@ void main() {
 
     final card = find.text('1번째 마킹 스팟');
     await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
     expect(find.text('마킹 기록 2건'), findsOneWidget);
     expect(find.text('마지막 마킹 확인 2026.11.24'), findsOneWidget);
 
     await tester.tap(card);
     await tester.pumpAndSettle();
-    expect(find.textContaining('현재 냄새가 남아 있는지는 알 수 없어요'), findsOneWidget);
+    expect(find.text('이곳의 마킹 기록'), findsOneWidget);
     expect(find.text('마킹 기록 2건'), findsNWidgets(2));
   });
 }

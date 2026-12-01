@@ -303,28 +303,21 @@ void main() {
 
     expect(find.text('마킹한 곳이 있나요?'), findsOneWidget);
     expect(find.textContaining('12:05 무렵'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, '했어요').first);
     await tester.tap(find.widgetWithText(ChoiceChip, '했어요').first);
-    await tester.pump();
-    final candidateList = find.descendant(
-      of: find.byType(ListView),
-      matching: find.byType(Scrollable),
-    );
-    await tester.scrollUntilVisible(
-      find.textContaining('12:10 무렵'),
-      120,
-      scrollable: candidateList,
-    );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('다음 장소'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12:10 무렵'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, '아니에요').first);
     await tester.tap(find.widgetWithText(ChoiceChip, '아니에요').first);
-    await tester.pump();
-    await tester.scrollUntilVisible(
-      find.textContaining('12:15 무렵'),
-      120,
-      scrollable: candidateList,
-    );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('다음 장소'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12:15 무렵'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(ChoiceChip, '했어요').first);
     await tester.tap(find.widgetWithText(ChoiceChip, '했어요').first);
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('확인 저장'));
     await tester.pumpAndSettle();
 

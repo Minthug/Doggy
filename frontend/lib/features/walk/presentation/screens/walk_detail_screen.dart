@@ -11,6 +11,7 @@ import '../../domain/providers/walk_provider.dart';
 import '../../../dog/data/repositories/dog_repository.dart';
 import '../../../home/domain/providers/home_provider.dart';
 import '../models/route_segments.dart';
+import '../widgets/walk_route_overlays.dart';
 import 'marking_feedback_sheet.dart';
 import 'manual_marking_sheet.dart';
 
@@ -265,12 +266,20 @@ class _DetailBody extends ConsumerWidget {
       children: [
         // 지도 (경로 표시)
         SizedBox(
-          height: 300,
+          height: (MediaQuery.sizeOf(context).height * 0.44).clamp(
+            220.0,
+            440.0,
+          ),
           child: detail.tracePathData != null
               ? _ArchivedTrace(pathData: detail.tracePathData!)
               : detail.archived && detail.detailsPurged
               ? const _TraceUnavailable()
               : _RouteMap(
+                  key: ValueKey((
+                    detail.id,
+                    detail.routeGeoJson,
+                    detail.markingSpots.map((spot) => spot.id).join(','),
+                  )),
                   geoJson: detail.routeGeoJson,
                   markingSpots: detail.markingSpots,
                 ),
@@ -835,7 +844,7 @@ class _RouteMap extends StatefulWidget {
   final String? geoJson;
   final List<MarkingSpot> markingSpots;
 
-  const _RouteMap({this.geoJson, this.markingSpots = const []});
+  const _RouteMap({super.key, this.geoJson, this.markingSpots = const []});
 
   @override
   State<_RouteMap> createState() => _RouteMapState();
@@ -847,6 +856,7 @@ class _RouteMapState extends State<_RouteMap> {
   );
 
   NaverMapController? _controller;
+  List<NLatLng> _boundsCoords = [];
 
   @override
   void dispose() {
@@ -872,6 +882,19 @@ class _RouteMapState extends State<_RouteMap> {
         ),
         Positioned(
           right: 12,
+          top: 12,
+          child: FilledButton.tonalIcon(
+            onPressed: _showOverview,
+            icon: const Icon(Icons.fit_screen, size: 18),
+            label: const Text('전체 경로'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: walkRouteAccent,
+            ),
+          ),
+        ),
+        Positioned(
+          right: 12,
           bottom: 16,
           child: _MapZoomControls(
             onZoomIn: () => _zoomBy(1),
@@ -890,44 +913,27 @@ class _RouteMapState extends State<_RouteMap> {
     await controller.updateCamera(update);
   }
 
+  Future<void> _showOverview() async {
+    final controller = _controller;
+    if (!mounted || controller == null) return;
+    try {
+      await showWalkRouteOverview(controller, _boundsCoords);
+    } catch (_) {
+      // 지도를 닫는 중이면 카메라 이동을 중단한다.
+    }
+  }
+
   Future<void> _drawRoute() async {
     if (_controller == null) return;
 
     try {
-      final boundsCoords = <NLatLng>[];
-      final segments = parseRouteSegments(widget.geoJson);
-      boundsCoords.addAll(segments.expand((segment) => segment));
-
-      if (boundsCoords.isNotEmpty) {
-        for (var i = 0; i < segments.length; i++) {
-          _controller!.addOverlay(
-            NPolylineOverlay(
-              id: 'route-$i',
-              coords: segments[i],
-              color: const Color(0xFF4CAF50),
-              width: 5,
-            ),
-          );
-        }
-
-        // 시작 마커
-        _controller!.addOverlay(
-          NMarker(
-            id: 'start',
-            position: boundsCoords.first,
-            caption: const NOverlayCaption(text: '시작'),
-          ),
-        );
-
-        // 종료 마커
-        _controller!.addOverlay(
-          NMarker(
-            id: 'end',
-            position: boundsCoords.last,
-            caption: const NOverlayCaption(text: '종료'),
-          ),
-        );
-      }
+      final boundsCoords = await addWalkRouteOverlays(
+        context: context,
+        controller: _controller!,
+        segments: parseRouteSegments(widget.geoJson),
+        idPrefix: 'walk-detail',
+      );
+      if (!mounted || _controller == null) return;
 
       for (int i = 0; i < widget.markingSpots.length; i++) {
         final spot = widget.markingSpots[i];
@@ -946,37 +952,9 @@ class _RouteMapState extends State<_RouteMap> {
         );
       }
 
-      // 경로 전체가 보이도록 카메라 조정
-      if (!mounted || _controller == null || boundsCoords.isEmpty) return;
-      if (boundsCoords.length == 1) {
-        await _controller!.updateCamera(
-          NCameraUpdate.scrollAndZoomTo(target: boundsCoords.first, zoom: 16),
-        );
-      } else {
-        await _controller!.updateCamera(
-          NCameraUpdate.fitBounds(
-            NLatLngBounds(
-              southWest: NLatLng(
-                boundsCoords
-                    .map((c) => c.latitude)
-                    .reduce((a, b) => a < b ? a : b),
-                boundsCoords
-                    .map((c) => c.longitude)
-                    .reduce((a, b) => a < b ? a : b),
-              ),
-              northEast: NLatLng(
-                boundsCoords
-                    .map((c) => c.latitude)
-                    .reduce((a, b) => a > b ? a : b),
-                boundsCoords
-                    .map((c) => c.longitude)
-                    .reduce((a, b) => a > b ? a : b),
-              ),
-            ),
-            padding: const EdgeInsets.all(40),
-          ),
-        );
-      }
+      if (!mounted || _controller == null) return;
+      _boundsCoords = boundsCoords;
+      await _showOverview();
     } catch (e) {
       // GeoJSON 파싱 실패 시 무시
     }
