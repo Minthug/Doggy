@@ -64,6 +64,42 @@ class MarkingSpotServiceTest {
     @Mock TrafficMapFeatureRepository trafficMapFeatureRepository;
 
     @Test
+    void mapSpotsRejectInvalidCentersAndPeriods() {
+        assertThatThrownBy(() -> service().getNearbyMapSpots(1L, Double.NaN, 127, 1))
+                .isInstanceOf(com.doggy.backend.global.exception.BusinessException.class);
+        assertThatThrownBy(() -> service().getNearbyMapSpots(1L, 91, 127, 3))
+                .isInstanceOf(com.doggy.backend.global.exception.BusinessException.class);
+        assertThatThrownBy(() -> service().getNearbyMapSpots(1L, 37, 127, 2))
+                .hasMessageContaining("조회 기간");
+        org.mockito.Mockito.verifyNoInteractions(spotRepository);
+    }
+
+    @Test
+    void mapSpotsKeepDistinctDogCountsAndCacheEmptyRainCells() {
+        var first = mock(MarkingSpotRepository.MapSpot.class);
+        var second = mock(MarkingSpotRepository.MapSpot.class);
+        for (var spot : List.of(first, second)) {
+            given(spot.getLat()).willReturn(37.303);
+            given(spot.getLng()).willReturn(127.006);
+            given(spot.getFamilyDogCount()).willReturn(1L);
+        }
+        given(first.getId()).willReturn(10L);
+        given(second.getId()).willReturn(11L);
+        given(spotRepository.findNearbyMapSpots(eq(1L), eq(37.303), eq(127.006),
+                any(java.time.OffsetDateTime.class))).willReturn(List.of(first, second));
+
+        var result = service().getNearbyMapSpots(1L, 37.303, 127.006, 1);
+        assertThat(result).hasSize(2);
+        assertThat(result.getFirst().familyDogCount()).isEqualTo(1);
+        assertThat(result.getFirst().lastRainAt()).isNull();
+        verify(rainObservationService, times(1)).lastRain(37.303, 127.006);
+        var since = ArgumentCaptor.forClass(java.time.OffsetDateTime.class);
+        verify(spotRepository).findNearbyMapSpots(eq(1L), eq(37.303), eq(127.006), since.capture());
+        assertThat(since.getValue().getOffset()).isEqualTo(java.time.ZoneOffset.ofHours(9));
+        assertThat(since.getValue().toLocalTime()).isEqualTo(java.time.LocalTime.MIDNIGHT);
+    }
+
+    @Test
     void rejectsInvalidPopularSpotCenter() {
         assertThatThrownBy(() -> service().getMostMarkedNear(1L, 91, 126.945))
                 .hasMessageContaining("올바른 지도 좌표");

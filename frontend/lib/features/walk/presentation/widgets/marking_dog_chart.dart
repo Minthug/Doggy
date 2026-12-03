@@ -18,7 +18,7 @@ class MarkingDogChart extends StatelessWidget {
     final count = dogCount < 0 ? 0 : dogCount;
     final visible = count > 12 ? 12 : count;
     return Semantics(
-      label: '인기 스팟에 마킹한 강아지 $count마리. 같은 강아지는 한 번만 계산합니다.',
+      label: '이 스팟에 마킹한 강아지 $count마리. 같은 강아지는 한 번만 계산합니다.',
       child: ExcludeSemantics(
         child: Wrap(
           spacing: 6,

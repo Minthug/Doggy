@@ -3,6 +3,7 @@ import 'package:flutter_naver_map/flutter_naver_map.dart';
 import '../../data/models/walk_model.dart';
 import '../models/route_segments.dart';
 import '../widgets/walk_route_overlays.dart';
+import '../widgets/walk_route_replay_button.dart';
 
 Future<bool> showMarkingFeedbackSheet(
   BuildContext context, {
@@ -286,6 +287,10 @@ class _MarkingCandidatesMapState extends State<_MarkingCandidatesMap> {
   NaverMapController? _controller;
   final _markers = <NMarker>[];
   final _positions = <NLatLng>[];
+  final _paths = <NPathOverlay>[];
+  final _walker = createWalkReplayWalker();
+  final _footprints = createWalkReplayFootprints();
+  final _replayKey = GlobalKey<WalkRouteReplayButtonState>();
   int _selectedIndex = 0;
   int? _pendingFocus;
   bool _ready = false;
@@ -297,6 +302,7 @@ class _MarkingCandidatesMapState extends State<_MarkingCandidatesMap> {
   }
 
   Future<void> focus(int index) async {
+    _replayKey.currentState?.stop();
     _selectedIndex = index;
     _pendingFocus = index;
     if (!_ready || !mounted) return;
@@ -317,6 +323,7 @@ class _MarkingCandidatesMapState extends State<_MarkingCandidatesMap> {
   }
 
   Future<void> showAll() async {
+    _replayKey.currentState?.stop();
     _pendingFocus = null;
     if (!_ready || !mounted || _positions.isEmpty) return;
     try {
@@ -331,57 +338,78 @@ class _MarkingCandidatesMapState extends State<_MarkingCandidatesMap> {
   );
 
   @override
-  Widget build(BuildContext context) => NaverMap(
-    options: NaverMapViewOptions(
-      initialCameraPosition: NCameraPosition(
-        target: NLatLng(
-          widget.candidates.first.lat,
-          widget.candidates.first.lng,
-        ),
-        zoom: 16,
-      ),
-      locationButtonEnable: false,
-      rotationGesturesEnable: false,
-      tiltGesturesEnable: false,
-    ),
-    onMapReady: (controller) async {
-      _controller = controller;
-      try {
-        _positions.addAll(
-          await addWalkRouteOverlays(
-            context: context,
-            controller: controller,
-            segments: parseRouteSegments(widget.routeGeoJson),
-            idPrefix: 'candidate',
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      NaverMap(
+        options: NaverMapViewOptions(
+          initialCameraPosition: NCameraPosition(
+            target: NLatLng(
+              widget.candidates.first.lat,
+              widget.candidates.first.lng,
+            ),
+            zoom: 16,
           ),
-        );
-        for (final (index, candidate) in widget.candidates.indexed) {
-          if (!mounted) return;
-          final position = NLatLng(candidate.lat, candidate.lng);
-          _positions.add(position);
-          final marker = NMarker(
-            id: 'candidate-${candidate.candidateKey}',
-            position: position,
-            icon: _icon(index, index == _selectedIndex),
-            size: const Size(32, 32),
-            anchor: const NPoint(0.5, 0.5),
-            isForceShowIcon: true,
-            isHideCollidedMarkers: false,
-          )..setOnTapListener((_) => widget.onSelected(index));
-          _markers.add(marker);
-          await controller.addOverlay(marker);
-        }
-        if (!mounted) return;
-        _ready = true;
-        final pending = _pendingFocus;
-        if (pending == null) {
-          await showAll();
-        } else {
-          await focus(pending);
-        }
-      } catch (error) {
-        debugPrint('마킹 후보 지도 표시 실패: $error');
-      }
-    },
+          locationButtonEnable: false,
+          rotationGesturesEnable: false,
+          tiltGesturesEnable: false,
+        ),
+        onMapReady: (controller) async {
+          _controller = controller;
+          try {
+            _positions.addAll(
+              await addWalkRouteOverlays(
+                context: context,
+                controller: controller,
+                segments: parseRouteSegments(widget.routeGeoJson),
+                idPrefix: 'candidate',
+                paths: _paths,
+                walker: _walker,
+                footprints: _footprints,
+              ),
+            );
+            for (final (index, candidate) in widget.candidates.indexed) {
+              if (!mounted) return;
+              final position = NLatLng(candidate.lat, candidate.lng);
+              _positions.add(position);
+              final marker = NMarker(
+                id: 'candidate-${candidate.candidateKey}',
+                position: position,
+                icon: _icon(index, index == _selectedIndex),
+                size: const Size(32, 32),
+                anchor: const NPoint(0.5, 0.5),
+                isForceShowIcon: true,
+                isHideCollidedMarkers: false,
+              )..setOnTapListener((_) => widget.onSelected(index));
+              _markers.add(marker);
+              await controller.addOverlay(marker);
+            }
+            if (!mounted) return;
+            _ready = true;
+            setState(() {});
+            final pending = _pendingFocus;
+            if (pending == null) {
+              await showAll();
+            } else {
+              await focus(pending);
+            }
+          } catch (error) {
+            debugPrint('마킹 후보 지도 표시 실패: $error');
+          }
+        },
+      ),
+      Positioned(
+        top: 12,
+        left: 12,
+        child: WalkRouteReplayButton(
+          key: _replayKey,
+          paths: _ready ? _paths : const [],
+          walker: _walker,
+          footprints: _footprints,
+          spots: _markers,
+          onPrepare: () => showWalkRouteOverview(_controller!, _positions),
+        ),
+      ),
+    ],
   );
 }

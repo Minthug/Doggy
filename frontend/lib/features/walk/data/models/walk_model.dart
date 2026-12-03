@@ -232,6 +232,34 @@ class MarkingSpot {
   }
 }
 
+class MarkingSpotMapItem {
+  final int id;
+  final double lat;
+  final double lng;
+  final int familyDogCount;
+  final String? lastVisitedAt;
+  final String? lastRainAt;
+
+  const MarkingSpotMapItem({
+    required this.id,
+    required this.lat,
+    required this.lng,
+    required this.familyDogCount,
+    this.lastVisitedAt,
+    this.lastRainAt,
+  });
+
+  factory MarkingSpotMapItem.fromJson(Map<String, dynamic> json) =>
+      MarkingSpotMapItem(
+        id: json['id'] as int,
+        lat: (json['lat'] as num).toDouble(),
+        lng: (json['lng'] as num).toDouble(),
+        familyDogCount: (json['familyDogCount'] as num).toInt(),
+        lastVisitedAt: json['lastVisitedAt'] as String?,
+        lastRainAt: json['lastRainAt'] as String?,
+      );
+}
+
 class PopularMarkingSpot {
   final int id;
   final double lat;

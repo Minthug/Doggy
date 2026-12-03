@@ -52,6 +52,58 @@ import static org.mockito.BDDMockito.given;
         matches = "jdbc:postgresql://(localhost|127\\.0\\.0\\.1):[0-9]+/doggy_marking_feedback_test")
 class MarkingFeedbackDatabaseTest {
 
+    @Test
+    void markingMapUsesConfirmedSpotsDistinctDogsFamilyMembershipAndVisitDates() {
+        var owner = userRepository.save(User.builder().nickname("map-owner").build());
+        var member = userRepository.save(User.builder().nickname("map-member").build());
+        var other = userRepository.save(User.builder().nickname("map-other").build());
+        var viewer = userRepository.save(User.builder().nickname("map-no-visits").build());
+        var family = householdRepository.save(Household.builder().name("map-family").build());
+        memberRepository.save(com.doggy.backend.domain.household.entity.HouseholdMember.builder()
+                .household(family).user(member).role(com.doggy.backend.domain.household.entity.HouseholdMember.Role.MEMBER).build());
+        var dog = Dog.builder().user(owner).name("family-dog").build();
+        dog.assignHousehold(family);
+        dogRepository.save(dog);
+        var otherDog = dogRepository.save(Dog.builder().user(other).name("other-dog").build());
+        var now = LocalDateTime.now();
+        var first = walkSessionRepository.save(WalkSession.builder().user(owner).startedAt(now).build());
+        var repeat = walkSessionRepository.save(WalkSession.builder().user(owner).startedAt(now).build());
+        var otherWalk = walkSessionRepository.save(WalkSession.builder().user(other).startedAt(now).build());
+        double lat = -20 + (owner.getId() % 1000) * .01;
+        var shared = spotRepository.save(MarkingSpot.builder().lat(lat).lng(110)
+                .gridKey("map-" + UUID.randomUUID()).build());
+        var yesterday = spotRepository.save(MarkingSpot.builder().lat(lat + .001).lng(110)
+                .gridKey("map-yesterday-" + UUID.randomUUID()).build());
+        var old = spotRepository.save(MarkingSpot.builder().lat(lat + .002).lng(110)
+                .gridKey("map-old-" + UUID.randomUUID()).build());
+        var far = spotRepository.save(MarkingSpot.builder().lat(lat + .05).lng(110)
+                .gridKey("map-far-" + UUID.randomUUID()).build());
+        var otherOnly = spotRepository.save(MarkingSpot.builder().lat(lat + .003).lng(110)
+                .gridKey("map-other-" + UUID.randomUUID()).build());
+        visitRepository.save(MarkingSpotVisit.builder().spot(shared).session(first).dog(dog).user(owner).visitedAt(now).build());
+        visitRepository.save(MarkingSpotVisit.builder().spot(shared).session(repeat).dog(dog).user(owner).visitedAt(now).build());
+        visitRepository.save(MarkingSpotVisit.builder().spot(shared).session(otherWalk).dog(otherDog).user(other).visitedAt(now).build());
+        visitRepository.save(MarkingSpotVisit.builder().spot(yesterday).session(first).dog(dog).user(owner).visitedAt(now.minusDays(1)).build());
+        visitRepository.save(MarkingSpotVisit.builder().spot(old).session(first).dog(dog).user(owner).visitedAt(now.minusDays(4)).build());
+        visitRepository.save(MarkingSpotVisit.builder().spot(far).session(first).dog(dog).user(owner).visitedAt(now).build());
+        visitRepository.save(MarkingSpotVisit.builder().spot(otherOnly).session(otherWalk).dog(otherDog).user(other).visitedAt(now).build());
+        visitRepository.save(MarkingSpotVisit.builder().spot(old).session(otherWalk).dog(otherDog).user(other).visitedAt(now).build());
+        visitRepository.save(MarkingSpotVisit.builder().spot(yesterday).session(otherWalk).dog(otherDog).user(other).visitedAt(now).build());
+
+        var today = service.getNearbyMapSpots(member.getId(), lat, 110, 1);
+        assertThat(today).extracting(value -> value.id()).containsExactly(shared.getId());
+        assertThat(today.getFirst().familyDogCount()).isEqualTo(1);
+        assertThat(today.getFirst().lastVisitedAt().toLocalDate()).isEqualTo(now.toLocalDate());
+        assertThat(service.getNearbyMapSpots(member.getId(), lat, 110, 3))
+                .extracting(value -> value.id()).containsExactly(shared.getId(), yesterday.getId());
+        assertThat(service.getNearbyMapSpots(owner.getId(), lat, 110, 1).getFirst().familyDogCount()).isEqualTo(1);
+        assertThat(service.getNearbyMapSpots(viewer.getId(), lat, 110, 3)).isEmpty();
+        var ownYesterday = service.getNearbyMapSpots(member.getId(), lat, 110, 3).get(1);
+        assertThat(ownYesterday.lastVisitedAt().toLocalDate()).isEqualTo(now.minusDays(1).toLocalDate());
+        assertThat(service.getNearbyMapSpots(other.getId(), lat, 110, 1))
+                .extracting(value -> value.id()).containsExactly(shared.getId(), yesterday.getId(), old.getId(), otherOnly.getId());
+    }
+
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> System.getenv("DOGGY_MARKING_TEST_DB_URL"));

@@ -56,6 +56,24 @@ public class MarkingSpotService {
     private final HouseholdService householdService;
     private final TrafficMapFeatureRepository trafficMapFeatureRepository;
 
+    public List<MarkingSpotMapResponse> getNearbyMapSpots(Long userId, double lat, double lng, int days) {
+        RequestLimits.validateLatLng(lat, lng);
+        if (days != 1 && days != 3) {
+            throw BusinessException.badRequest("조회 기간은 오늘 또는 최근 3일이어야 합니다");
+        }
+        var now = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+        var since = days == 1 ? now.toLocalDate().atStartOfDay(now.getZone()).toOffsetDateTime()
+                : now.minusDays(3).toOffsetDateTime();
+        Map<String, Optional<LocalDateTime>> rainByGrid = new HashMap<>();
+        return spotRepository.findNearbyMapSpots(userId, lat, lng, since).stream().map(spot -> {
+            int[] grid = com.doggy.backend.global.weather.KmaGridConverter.toGrid(spot.getLat(), spot.getLng());
+            var rain = rainByGrid.computeIfAbsent(grid[0] + ":" + grid[1],
+                    key -> Optional.ofNullable(rainObservationService.lastRain(spot.getLat(), spot.getLng())));
+            return new MarkingSpotMapResponse(spot.getId(), spot.getLat(), spot.getLng(),
+                    spot.getFamilyDogCount(), spot.getLastVisitedAt(), rain.orElse(null));
+        }).toList();
+    }
+
     public Optional<PopularMarkingSpotResponse> getMostMarkedNear(Long userId, double lat, double lng) {
         if (!Double.isFinite(lat) || !Double.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
             throw BusinessException.badRequest("올바른 지도 좌표를 입력해 주세요");

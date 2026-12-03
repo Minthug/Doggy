@@ -119,6 +119,22 @@ class WalkRepository {
     return PopularMarkingSpot.fromJson(response.data as Map<String, dynamic>);
   }
 
+  Future<List<MarkingSpotMapItem>> getNearbyMarkingSpots(
+    double lat,
+    double lng, {
+    required int days,
+  }) async {
+    final response = await _dio.get(
+      '/api/walks/marking-spots/nearby',
+      queryParameters: {'lat': lat, 'lng': lng, 'days': days},
+    );
+    return (response.data as List)
+        .map(
+          (item) => MarkingSpotMapItem.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
   Future<List<WalkSession>> getHistory({int page = 0, int size = 20}) async {
     final response = await _dio.get(
       '/api/walks',

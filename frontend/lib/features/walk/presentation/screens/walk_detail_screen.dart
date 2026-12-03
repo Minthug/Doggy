@@ -12,6 +12,7 @@ import '../../../dog/data/repositories/dog_repository.dart';
 import '../../../home/domain/providers/home_provider.dart';
 import '../models/route_segments.dart';
 import '../widgets/walk_route_overlays.dart';
+import '../widgets/walk_route_replay_button.dart';
 import 'marking_feedback_sheet.dart';
 import 'manual_marking_sheet.dart';
 
@@ -857,6 +858,11 @@ class _RouteMapState extends State<_RouteMap> {
 
   NaverMapController? _controller;
   List<NLatLng> _boundsCoords = [];
+  final _paths = <NPathOverlay>[];
+  final _walker = createWalkReplayWalker();
+  final _footprints = createWalkReplayFootprints();
+  final _markers = <NMarker>[];
+  final _replayKey = GlobalKey<WalkRouteReplayButtonState>();
 
   @override
   void dispose() {
@@ -879,6 +885,18 @@ class _RouteMapState extends State<_RouteMap> {
             _controller = controller;
             _drawRoute();
           },
+        ),
+        Positioned(
+          left: 12,
+          top: 12,
+          child: WalkRouteReplayButton(
+            key: _replayKey,
+            paths: _boundsCoords.isEmpty ? const [] : _paths,
+            walker: _walker,
+            footprints: _footprints,
+            spots: _markers,
+            onPrepare: () => showWalkRouteOverview(_controller!, _boundsCoords),
+          ),
         ),
         Positioned(
           right: 12,
@@ -914,6 +932,7 @@ class _RouteMapState extends State<_RouteMap> {
   }
 
   Future<void> _showOverview() async {
+    _replayKey.currentState?.stop();
     final controller = _controller;
     if (!mounted || controller == null) return;
     try {
@@ -932,6 +951,9 @@ class _RouteMapState extends State<_RouteMap> {
         controller: _controller!,
         segments: parseRouteSegments(widget.geoJson),
         idPrefix: 'walk-detail',
+        paths: _paths,
+        walker: _walker,
+        footprints: _footprints,
       );
       if (!mounted || _controller == null) return;
 
@@ -939,21 +961,21 @@ class _RouteMapState extends State<_RouteMap> {
         final spot = widget.markingSpots[i];
         final position = NLatLng(spot.lat, spot.lng);
         boundsCoords.add(position);
-        _controller!.addOverlay(
-          NMarker(
-            id: 'marking-${spot.id}',
-            position: position,
-            icon: _markingSpotIcon,
-            size: const Size(34, 40),
-            anchor: const NPoint(0.5, 1),
-            isForceShowIcon: true,
-            isHideCollidedMarkers: false,
-          ),
+        final marker = NMarker(
+          id: 'marking-${spot.id}',
+          position: position,
+          icon: _markingSpotIcon,
+          size: const Size(34, 40),
+          anchor: const NPoint(0.5, 1),
+          isForceShowIcon: true,
+          isHideCollidedMarkers: false,
         );
+        await _controller!.addOverlay(marker);
+        _markers.add(marker);
       }
 
       if (!mounted || _controller == null) return;
-      _boundsCoords = boundsCoords;
+      setState(() => _boundsCoords = boundsCoords);
       await _showOverview();
     } catch (e) {
       // GeoJSON 파싱 실패 시 무시

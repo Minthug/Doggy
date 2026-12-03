@@ -5,25 +5,63 @@ import 'package:geolocator/geolocator.dart';
 const walkRouteColor = Color(0xFF4CAF50);
 const walkRouteAccent = Color(0xFF2E7D32);
 
+NMarker createWalkReplayWalker({
+  String id = 'walk-replay-paw',
+  Size size = const Size(32, 32),
+}) =>
+    NMarker(
+        id: id,
+        position: const NLatLng(0, 0),
+        icon: const NOverlayImage.fromAssetImage(
+          'assets/markers/route/replay-paw.png',
+        ),
+        size: size,
+        anchor: const NPoint(.5, .5),
+        isForceShowIcon: true,
+        isHideCollidedMarkers: false,
+      )
+      ..setIsVisible(false)
+      ..setZIndex(100);
+
+List<NMarker> createWalkReplayFootprints() => [
+  for (var index = 0; index < 8; index++)
+    createWalkReplayWalker(
+      id: 'walk-replay-footprint-$index',
+      size: const Size(22, 22),
+    )..setZIndex(99),
+];
+
 Future<List<NLatLng>> addWalkRouteOverlays({
   required BuildContext context,
   required NaverMapController controller,
   required List<List<NLatLng>> segments,
   required String idPrefix,
+  required List<NPathOverlay> paths,
+  required NMarker walker,
+  required List<NMarker> footprints,
 }) async {
   final points = segments.expand((segment) => segment).toList();
   if (points.isEmpty) return points;
   for (final (index, segment) in segments.indexed) {
-    await controller.addOverlay(
-      NPathOverlay(
-        id: '$idPrefix-route-$index',
-        coords: segment,
-        color: walkRouteColor,
-        width: 6,
-        outlineColor: Colors.white,
-        outlineWidth: 2,
-      ),
+    final path = NPathOverlay(
+      id: '$idPrefix-route-$index',
+      coords: segment,
+      color: const Color(0xFFC8DEBF),
+      width: 6,
+      outlineColor: Colors.white,
+      outlineWidth: 2,
+      passedColor: walkRouteColor,
+      passedOutlineColor: Colors.white,
+      progress: 1,
     );
+    await controller.addOverlay(path);
+    paths.add(path);
+  }
+  if (!context.mounted) return points;
+  await controller.addOverlay(walker);
+  for (final footprint in footprints) {
+    if (!context.mounted) return points;
+    await controller.addOverlay(footprint);
   }
   final first = points.first;
   final last = points.last;
@@ -76,7 +114,7 @@ Future<void> showWalkRouteOverview(
     hasExtent
         ? NCameraUpdate.fitBounds(
             NLatLngBounds.from(points),
-            padding: const EdgeInsets.fromLTRB(48, 88, 48, 48),
+            padding: const EdgeInsets.fromLTRB(48, 88, 48, 76),
           )
         : NCameraUpdate.scrollAndZoomTo(target: first, zoom: 17),
   );

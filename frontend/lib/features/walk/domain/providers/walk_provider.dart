@@ -14,7 +14,29 @@ final walkHistoryProvider = FutureProvider<List<WalkSession>>((ref) async {
   return ref.watch(walkRepositoryProvider).getHistory(size: 100);
 });
 
-// 오늘 완료한 가장 최근 산책의 실제 경로를 흔적 지도에서 사용한다.
+// shortcut: 최근 기록 100개 안에서 조회한다. 3일에 100회 이상 산책하는 가구가 생기면 기간별 API로 전환한다.
+final familyMapWalkDetailsProvider = FutureProvider.autoDispose
+    .family<List<WalkDetail>, int>((ref, days) async {
+      final history = await ref.watch(walkHistoryProvider.future);
+      final now = DateTime.now();
+      final since = days == 1
+          ? DateTime(now.year, now.month, now.day)
+          : now.subtract(const Duration(days: 3));
+      final sessions = history.where((session) {
+        final started = session.startedAtDate;
+        return session.status == 'COMPLETED' &&
+            !session.detailsPurged &&
+            started != null &&
+            !started.isBefore(since) &&
+            !started.isAfter(now);
+      });
+      final repository = ref.watch(walkRepositoryProvider);
+      return Future.wait(
+        sessions.map((session) => repository.getDetail(session.id)),
+      );
+    });
+
+// 오늘 완료한 가장 최근 산책을 기준으로 만남 흔적을 조회한다.
 final latestTodayWalkDetailProvider = FutureProvider<WalkDetail?>((ref) async {
   final history = await ref.watch(walkHistoryProvider.future);
   final today = DateTime.now();
