@@ -144,7 +144,7 @@ public class CommunityService {
     @Transactional(readOnly = false)
     public CommunityPostResponse resolve(Long userId, Long postId) {
         CommunityPost post = findPost(postId);
-        if (!post.getUser().getId().equals(userId)) {
+        if (post.getUser() == null || !post.getUser().getId().equals(userId)) {
             throw BusinessException.badRequest("본인 게시글만 해결 처리할 수 있습니다");
         }
         post.resolve();
@@ -154,7 +154,7 @@ public class CommunityService {
     @Transactional(readOnly = false)
     public void delete(Long userId, Long postId) {
         CommunityPost post = findPost(postId);
-        if (!post.getUser().getId().equals(userId)) {
+        if (post.getUser() == null || !post.getUser().getId().equals(userId)) {
             throw BusinessException.badRequest("본인 게시글만 삭제할 수 있습니다");
         }
         List<String> imageUrls = List.copyOf(post.getImageUrls());

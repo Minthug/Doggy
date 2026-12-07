@@ -34,9 +34,15 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
     private final ImageStorageService imageStorageService;
+    private final LegalConsentService legalConsentService;
 
     @Transactional
     public TokenResponse signUp(SignUpRequest request, String deviceId) {
+        legalConsentService.validate(request.consent());
+        if (!request.consent().additionalInfoAccepted()
+                && ((request.phone() != null && !request.phone().isBlank()) || request.birthDate() != null)) {
+            throw BusinessException.badRequest("전화번호와 생년월일을 등록하려면 선택 개인정보 수집·이용에 동의해주세요");
+        }
         long started = System.nanoTime();
         if (userAuthRepository.existsByAuthTypeAndEmail(AuthType.LOCAL, request.email())) {
             throw BusinessException.badRequest("이미 사용 중인 이메일입니다");
@@ -65,6 +71,8 @@ public class UserService {
                         .build()
         );
         long authSaved = System.nanoTime();
+
+        legalConsentService.accept(user.getId(), request.consent());
 
         TokenResponse tokens = refreshTokenService.issueTokens(user, deviceId);
         long tokensIssued = System.nanoTime();

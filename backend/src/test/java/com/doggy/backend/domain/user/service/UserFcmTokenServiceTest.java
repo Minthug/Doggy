@@ -32,7 +32,7 @@ class UserFcmTokenServiceTest {
 
     private UserService service() {
         return new UserService(userRepository, userAuthRepository, pushSettingRepository,
-                passwordEncoder, refreshTokenService, imageStorageService);
+                passwordEncoder, refreshTokenService, imageStorageService, org.mockito.Mockito.mock(LegalConsentService.class));
     }
 
     @Test

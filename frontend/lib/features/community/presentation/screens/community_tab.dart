@@ -405,8 +405,8 @@ class _PostCard extends StatelessWidget {
                       color: Colors.grey[200],
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Text(
-                      '해결완료',
+                    child: Text(
+                      post.userId == null ? '종료됨' : '해결완료',
                       style: TextStyle(fontSize: 11, color: Colors.grey),
                     ),
                   ),

@@ -27,4 +27,17 @@ void main() {
 
     expect(post.imageUrls, isEmpty);
   });
+
+  test('탈퇴한 사용자의 게시글은 계정 ID 없이 읽을 수 있다', () {
+    final json = postJson()
+      ..['userId'] = null
+      ..['nickname'] = '탈퇴한 사용자'
+      ..['status'] = 'RESOLVED';
+    final post = CommunityPost.fromJson(json);
+    expect(post.userId, isNull);
+    expect(post.nickname, '탈퇴한 사용자');
+    expect(post.content, '게시글 내용');
+    expect(post.status, PostStatus.RESOLVED);
+    expect(post.imageUrls, isEmpty);
+  });
 }

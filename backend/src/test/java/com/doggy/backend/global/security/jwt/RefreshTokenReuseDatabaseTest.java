@@ -58,6 +58,7 @@ class RefreshTokenReuseDatabaseTest {
     @Autowired DataSource dataSource;
     @MockitoBean PasswordEncoder passwordEncoder;
     @MockitoBean ImageStorageService imageStorageService;
+    @MockitoBean com.doggy.backend.domain.user.service.LegalConsentService legalConsentService;
 
     @Test
     void reusedTokenRevokesNewTokenEvenAfterUnauthorizedResponse() {

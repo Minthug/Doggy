@@ -31,9 +31,9 @@ public record CommunityPostSummaryResponse(
     public static CommunityPostSummaryResponse from(CommunityPost post) {
         return new CommunityPostSummaryResponse(
                 post.getId(),
-                post.getUser().getId(),
-                post.getUser().getNickname(),
-                post.getUser().getProfileImage(),
+                post.getUser() == null ? null : post.getUser().getId(),
+                post.getUser() == null ? "탈퇴한 사용자" : post.getUser().getNickname(),
+                post.getUser() == null ? null : post.getUser().getProfileImage(),
                 post.getType(),
                 post.getTitle(),
                 post.getContent(),

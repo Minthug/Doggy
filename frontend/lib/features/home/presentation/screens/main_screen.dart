@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../auth/domain/providers/legal_provider.dart';
+import '../../../auth/presentation/screens/terms_acceptance_screen.dart';
 import '../../../../core/notifications/fcm_service.dart';
 import '../../../../core/notifications/in_app_banner.dart';
 import '../../../community/presentation/screens/community_tab.dart';
@@ -45,6 +47,21 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         ),
       );
     }
+    final consent = ref.watch(legalConsentStatusProvider);
+    if (consent.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (consent.hasError) {
+      return Scaffold(
+        body: Center(
+          child: TextButton(
+            onPressed: () => ref.invalidate(legalConsentStatusProvider),
+            child: const Text('약관 동의 상태 다시 불러오기'),
+          ),
+        ),
+      );
+    }
+    if (consent.value != true) return const TermsAcceptanceScreen();
     if (!profile.value!.hasNeighborhood) {
       return NeighborhoodSetupScreen(profile: profile.value!);
     }

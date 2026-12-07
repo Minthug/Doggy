@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../auth/domain/providers/auth_provider.dart';
 import '../../../household/presentation/screens/household_screen.dart';
 import 'push_setting_screen.dart';
+import 'account_deletion_screen.dart';
 import '../../../dog/data/models/dog_model.dart';
 import '../../../dog/domain/providers/dog_provider.dart';
 import '../../../dog/presentation/screens/dog_detail_screen.dart';
@@ -256,6 +257,15 @@ class ProfileTab extends ConsumerWidget {
               ),
             ),
 
+            TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const AccountDeletionScreen(),
+                ),
+              ),
+              child: const Text('회원 탈퇴', style: TextStyle(color: Colors.grey)),
+            ),
             const SizedBox(height: 32),
           ],
         ),

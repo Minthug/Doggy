@@ -9,6 +9,28 @@ import 'package:doggy/features/home/data/models/user_profile_model.dart';
 import 'package:doggy/features/home/domain/providers/home_provider.dart';
 
 void main() {
+  testWidgets('탈퇴한 작성자의 글은 읽을 수 있고 연락처와 관리 버튼은 숨긴다', (tester) async {
+    await tester.pumpWidget(_app(_WithdrawnRepository()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('탈퇴한 사용자'), findsOneWidget);
+    expect(find.text('남아 있는 본문'), findsOneWidget);
+    expect(find.text('종료됨'), findsOneWidget);
+    expect(find.text('연락처'), findsNothing);
+    expect(find.text('목격 신고'), findsNothing);
+    expect(find.byType(PopupMenuButton<String>), findsNothing);
+    expect(find.text('작성자가 탈퇴하여 연락할 수 없는 게시글입니다.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('진행 중인 실종 글에는 목격 신고 버튼을 유지한다', (tester) async {
+    await tester.pumpWidget(_app(_WithdrawnRepository(withdrawn: false)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('목격 신고'), findsOneWidget);
+    expect(find.text('종료됨'), findsNothing);
+  });
+
   testWidgets('상세 조회 네트워크 오류를 구분하고 재시도한다', (tester) async {
     final repository = _RetryRepository(
       DioException(
@@ -84,6 +106,26 @@ class _AlwaysFailRepository extends CommunityRepository {
 
   @override
   Future<CommunityPost> getPost(int postId) => Future.error(error);
+}
+
+class _WithdrawnRepository extends CommunityRepository {
+  _WithdrawnRepository({this.withdrawn = true}) : super(Dio());
+  final bool withdrawn;
+
+  @override
+  Future<CommunityPost> getPost(int postId) async => CommunityPost(
+    id: postId,
+    userId: withdrawn ? null : 1,
+    nickname: withdrawn ? '탈퇴한 사용자' : '보호자',
+    type: PostType.LOST,
+    title: '남아 있는 글',
+    content: '남아 있는 본문',
+    status: withdrawn ? PostStatus.RESOLVED : PostStatus.OPEN,
+    createdAt: DateTime(2026, 12, 7),
+  );
+
+  @override
+  Future<List<CommunityPost>> getSightings(int postId) async => [];
 }
 
 class _RetryRepository extends CommunityRepository {

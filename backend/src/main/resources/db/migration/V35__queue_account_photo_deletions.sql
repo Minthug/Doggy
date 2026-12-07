@@ -1,0 +1,4 @@
+CREATE TABLE pending_image_deletions (
+    filename VARCHAR(100) PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

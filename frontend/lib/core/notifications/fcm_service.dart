@@ -16,19 +16,22 @@ final fcmServiceProvider = Provider<FcmService>((ref) {
 });
 
 class FcmService {
-  final _messaging = FirebaseMessaging.instance;
+  final FirebaseMessaging _messaging;
   final _localNotifications = FlutterLocalNotificationsPlugin();
   final Dio _dio;
   Future<void>? _initialization;
   bool _active = false;
 
-  FcmService(this._dio);
+  FcmService(this._dio, {FirebaseMessaging? messaging})
+    : _messaging = messaging ?? FirebaseMessaging.instance;
 
   Future<void> initialize() async {
     _active = true;
     _initialization ??= _initializeOnce();
     try {
       await _initialization;
+      if (!_active) return;
+      await _messaging.setAutoInitEnabled(true);
     } catch (_) {
       _initialization = null;
       rethrow;
@@ -69,7 +72,19 @@ class FcmService {
         );
       }
     } finally {
-      await _messaging.deleteToken();
+      await revokeLocalToken();
+    }
+  }
+
+  Future<void> revokeLocalToken() async {
+    _active = false;
+    try {
+      await _messaging.setAutoInitEnabled(false);
+    } finally {
+      await Future.wait([
+        _messaging.deleteToken(),
+        _localNotifications.cancelAll(),
+      ]);
     }
   }
 

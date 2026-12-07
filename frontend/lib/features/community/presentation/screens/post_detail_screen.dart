@@ -141,8 +141,8 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                   color: Colors.grey[200],
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Text(
-                  '해결완료',
+                child: Text(
+                  post.userId == null ? '종료됨' : '해결완료',
                   style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ),
@@ -248,11 +248,14 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                 label: post.type == PostType.ADOPTION ? '지역' : '장소',
                 value: post.lastSeenArea ?? '-',
               ),
-              _InfoRow(
-                icon: Icons.phone_outlined,
-                label: '연락처',
-                value: post.contactInfo ?? '-',
-              ),
+              if (post.userId != null)
+                _InfoRow(
+                  icon: Icons.phone_outlined,
+                  label: '연락처',
+                  value: post.contactInfo ?? '-',
+                )
+              else
+                const Text('작성자가 탈퇴하여 연락할 수 없는 게시글입니다.'),
             ],
             // 목격 제보 목록 (실종 게시글에만)
             if (post.type == PostType.LOST) ...[
@@ -269,27 +272,29 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                     ),
                   ),
                   const Spacer(),
-                  TextButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => CreatePostScreen(relatedLostPost: post),
-                      ),
-                    ).then((_) => _load()),
-                    icon: const Icon(Icons.visibility_outlined, size: 16),
-                    label: const Text('목격 신고'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Colors.orange,
-                      backgroundColor: Colors.orange.withValues(alpha: 0.1),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
+                  if (!isResolved && post.userId != null)
+                    TextButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              CreatePostScreen(relatedLostPost: post),
+                        ),
+                      ).then((_) => _load()),
+                      icon: const Icon(Icons.visibility_outlined, size: 16),
+                      label: const Text('목격 신고'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.orange,
+                        backgroundColor: Colors.orange.withValues(alpha: 0.1),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
                       ),
                     ),
-                  ),
                 ],
               ),
               const SizedBox(height: 10),

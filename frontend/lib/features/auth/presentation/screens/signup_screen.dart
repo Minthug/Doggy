@@ -1,6 +1,10 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/providers/auth_provider.dart';
+import '../../domain/providers/legal_provider.dart';
+import '../../data/models/legal_documents.dart';
+import '../widgets/legal_consent_section.dart';
 
 class SignUpScreen extends ConsumerStatefulWidget {
   const SignUpScreen({super.key});
@@ -21,7 +25,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   DateTime? _birthDate;
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
-  bool _agreedToTerms = false;
+  LegalConsent? _consent;
   bool _isLoading = false;
 
   @override
@@ -52,14 +56,13 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   }
 
   Future<void> _signUp() async {
-    debugPrint('[SignUp] 가입 버튼 눌림');
     final isValid = _formKey.currentState!.validate();
-    debugPrint('[SignUp] 폼 유효성: $isValid, 약관동의: $_agreedToTerms');
     if (!isValid) return;
-    if (!_agreedToTerms) {
+    final consent = _consent;
+    if (consent == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('이용약관에 동의해주세요'),
+          content: Text('필수 약관 내용을 확인하고 동의해주세요'),
           duration: Duration(seconds: 3),
         ),
       );
@@ -74,6 +77,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             _emailController.text.trim(),
             _passwordController.text,
             _nicknameController.text.trim(),
+            consent: consent,
             phone: _phoneController.text.trim(),
             address: _addressController.text.trim(),
             birthDate: _formatDate(_birthDate),
@@ -86,7 +90,13 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       if (mounted) {
         String msg = '회원가입에 실패했습니다. 다시 시도해주세요';
         final body = e.toString();
-        if (body.contains('이미 사용 중인 이메일')) {
+        if (e is DioException &&
+            e.response?.data is Map &&
+            e.response?.data['message']?.toString().contains('최신 이용약관') ==
+                true) {
+          ref.invalidate(legalDocumentsProvider);
+          msg = '약관이 변경됐어요. 내용을 다시 확인하고 동의해주세요';
+        } else if (body.contains('이미 사용 중인 이메일')) {
           msg = '이미 사용 중인 이메일입니다';
         } else if (body.contains('400')) {
           msg = '입력값을 확인해주세요';
@@ -199,17 +209,26 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             const SizedBox(height: 24),
             _sectionTitle('추가 정보'),
             const SizedBox(height: 12),
+            const Text(
+              '전화번호와 생년월일은 선택 항목이에요. 아래 선택 동의에 체크하지 않으면 저장하지 않아요.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 12),
 
             // 전화번호
             TextFormField(
               controller: _phoneController,
               keyboardType: TextInputType.phone,
               decoration: _inputDeco(
-                '전화번호 (예: 01012345678)',
+                '전화번호 (선택)',
                 Icons.phone_outlined,
               ),
               validator: (v) {
-                if (v == null || v.trim().isEmpty) return null; // 선택
+                if (_consent?.additionalInfoAccepted != true ||
+                    v == null ||
+                    v.trim().isEmpty) {
+                  return null;
+                }
                 final phoneRegex = RegExp(r'^01[0-9]{8,9}$');
                 if (!phoneRegex.hasMatch(v.trim())) {
                   return '올바른 전화번호 형식이 아닙니다 (숫자만 입력)';
@@ -240,7 +259,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   decoration: _inputDeco(
                     _birthDate != null
                         ? '${_birthDate!.year}년 ${_birthDate!.month}월 ${_birthDate!.day}일'
-                        : '생년월일 선택',
+                        : '생년월일 (선택)',
                     Icons.cake_outlined,
                   ),
                 ),
@@ -249,38 +268,11 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
             const SizedBox(height: 24),
 
-            // 이용약관 동의
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF5F5F5),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CheckboxListTile(
-                    value: _agreedToTerms,
-                    onChanged: (v) =>
-                        setState(() => _agreedToTerms = v ?? false),
-                    title: const Text(
-                      '[필수] 이용약관 및 개인정보 처리방침에 동의합니다',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                    activeColor: const Color(0xFF4CAF50),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 12),
-                    child: Text(
-                      '수집 항목: 닉네임, 이메일, 전화번호, 생년월일\n'
-                      '수집 목적: 서비스 제공 및 반려견 산책 기록 관리\n'
-                      '보유 기간: 회원 탈퇴 시까지',
-                      style: TextStyle(fontSize: 11, color: Colors.grey),
-                    ),
-                  ),
-                ],
+            AbsorbPointer(
+              absorbing: _isLoading,
+              child: LegalConsentSection(
+                includeOptional: true,
+                onChanged: (value) => setState(() => _consent = value),
               ),
             ),
 

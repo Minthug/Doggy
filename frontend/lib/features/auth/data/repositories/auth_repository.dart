@@ -5,6 +5,7 @@ import '../../../../core/storage/token_storage.dart';
 import '../../../dog/domain/providers/dog_provider.dart';
 import '../../../household/domain/providers/household_provider.dart';
 import '../models/auth_model.dart';
+import '../models/legal_documents.dart';
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
   return AuthRepository(ref.watch(dioProvider));
@@ -15,10 +16,25 @@ class AuthRepository {
 
   AuthRepository(this._dio);
 
+  Future<LegalDocuments> getLegalDocuments() async {
+    final response = await _dio.get('/api/auth/terms');
+    return LegalDocuments.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<bool> hasRequiredConsents() async {
+    final response = await _dio.get('/api/users/me/consents');
+    return response.data['requiredConsentsAccepted'] == true;
+  }
+
+  Future<void> acceptLegalConsent(LegalConsent consent) async {
+    await _dio.post('/api/users/me/consents', data: consent.toJson());
+  }
+
   Future<TokenResponse> signUp({
     required String email,
     required String password,
     required String nickname,
+    required LegalConsent consent,
     String? phone,
     String? address,
     String? birthDate,
@@ -27,10 +43,15 @@ class AuthRepository {
       'email': email,
       'password': password,
       'nickname': nickname,
+      'consent': consent.toJson(),
     };
-    if (phone != null && phone.isNotEmpty) data['phone'] = phone;
+    if (consent.additionalInfoAccepted && phone != null && phone.isNotEmpty) {
+      data['phone'] = phone;
+    }
     if (address != null && address.isNotEmpty) data['address'] = address;
-    if (birthDate != null) data['birthDate'] = birthDate;
+    if (consent.additionalInfoAccepted && birthDate != null) {
+      data['birthDate'] = birthDate;
+    }
 
     final response = await _dio.post('/api/auth/signup', data: data);
     return TokenResponse.fromJson(response.data);
@@ -69,11 +90,25 @@ class AuthRepository {
         );
       }
     } finally {
-      try {
-        await Future.wait([clearDogsCache(), clearHouseholdCache()]);
-      } finally {
-        await TokenStorage.clear();
-      }
+      await clearLocalSession();
+    }
+  }
+
+  Future<void> deleteAccount(String password) async {
+    await _dio.delete(
+      '/api/users/me',
+      data: {
+        'confirmation': '탈퇴',
+        if (password.isNotEmpty) 'password': password,
+      },
+    );
+  }
+
+  Future<void> clearLocalSession() async {
+    try {
+      await Future.wait([clearDogsCache(), clearHouseholdCache()]);
+    } finally {
+      await TokenStorage.clear();
     }
   }
 }

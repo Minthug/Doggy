@@ -1,6 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/painting.dart';
+import '../../../walk/data/local/walk_draft_store.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/oauth_login_attempt.dart';
+import '../../data/models/legal_documents.dart';
+import 'legal_provider.dart';
 import '../../../dog/domain/providers/dog_provider.dart';
 import '../../../household/domain/providers/household_provider.dart';
 import '../../../walk/domain/providers/walk_provider.dart';
@@ -40,6 +44,7 @@ class AuthAction {
     String email,
     String password,
     String nickname, {
+    required LegalConsent consent,
     String? phone,
     String? address,
     String? birthDate,
@@ -49,6 +54,7 @@ class AuthAction {
       email: email,
       password: password,
       nickname: nickname,
+      consent: consent,
       phone: phone,
       address: address,
       birthDate: birthDate,
@@ -60,6 +66,40 @@ class AuthAction {
   }
 
   Future<void> logout() => _logoutInFlight ??= _performLogout();
+
+  Future<void> deleteAccount(String password) async {
+    final repo = _ref.read(authRepositoryProvider);
+    final draftKey = await _ref.read(walkDraftUserKeyProvider.future);
+    await repo.deleteAccount(password);
+    try {
+      try {
+        // 서버의 계정·토큰 연결은 이미 삭제됐다. SDK 실패로 로컬 로그아웃을 막지 않는다.
+        await _ref.read(fcmServiceProvider).revokeLocalToken();
+      } catch (_) {}
+      _ref.invalidate(walkActiveProvider);
+      await Future.wait([
+        OAuthLoginAttempt.clear(),
+        if (draftKey != null)
+          _ref
+              .read(walkDraftStoreProvider.future)
+              .then((store) => store.remove(draftKey)),
+      ]);
+    } finally {
+      try {
+        await repo.clearLocalSession();
+      } finally {
+        PaintingBinding.instance.imageCache
+          ..clear()
+          ..clearLiveImages();
+        navigatorKey.currentState?.pushNamedAndRemoveUntil(
+          '/login',
+          (_) => false,
+        );
+        _invalidateDataProviders();
+        _ref.invalidate(isLoggedInProvider);
+      }
+    }
+  }
 
   Future<void> _performLogout() async {
     final repo = _ref.read(authRepositoryProvider);
@@ -85,6 +125,8 @@ class AuthAction {
   }
 
   void _invalidateDataProviders() {
+    _ref.invalidate(walkDraftUserKeyProvider);
+    _ref.invalidate(legalConsentStatusProvider);
     _ref.invalidate(userProfileProvider);
     _ref.invalidate(myDogsProvider);
     _ref.invalidate(myHouseholdProvider);

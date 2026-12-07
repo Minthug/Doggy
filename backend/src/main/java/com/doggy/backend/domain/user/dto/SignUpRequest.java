@@ -1,5 +1,7 @@
 package com.doggy.backend.domain.user.dto;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -26,5 +28,7 @@ public record SignUpRequest(
 
         String address,
 
-        LocalDate birthDate
+        LocalDate birthDate,
+
+        @NotNull @Valid LegalConsentRequest consent
 ) {}
