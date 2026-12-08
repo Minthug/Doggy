@@ -65,6 +65,12 @@ void main() {
       ),
     );
     final button = find.widgetWithText(FilledButton, '회원 탈퇴');
+    await tester.scrollUntilVisible(
+      button,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
     await tester.enterText(find.byType(TextField).first, 'wrong-password');
     await tester.enterText(find.byType(TextField).at(1), '탈퇴');

@@ -41,7 +41,7 @@ import static org.assertj.core.api.Assertions.*;
 
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=validate")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({AccountDeletionService.class, AccountImageDeletionService.class, CommunityService.class, QueryDslConfig.class,
+@Import({AccountDeletionService.class, AccountErasureJournal.class, AccountImageDeletionService.class, CommunityService.class, QueryDslConfig.class,
         AccountDeletionDatabaseTest.Config.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @EnabledIfEnvironmentVariable(named = "DOGGY_AUTH_TEST_DB_URL",
@@ -52,14 +52,17 @@ class AccountDeletionDatabaseTest {
     @Autowired UserAuthRepository auths;
     @Autowired JdbcTemplate jdbc;
     @Autowired AccountDeletionService service;
+    @Autowired AccountErasureJournal journal;
     @Autowired AccountImageDeletionService photos;
     @Autowired ImageStorageProperties images;
     @Autowired PasswordEncoder encoder;
     @Autowired CommunityService community;
     @MockitoBean ImageStorageService imageStorage;
+    @MockitoBean AccountErasureJournalClient journalClient;
 
     @TestConfiguration
     static class Config {
+        @Bean com.fasterxml.jackson.databind.ObjectMapper objectMapper() { return new com.fasterxml.jackson.databind.ObjectMapper(); }
         @Bean ImageStorageProperties images() {
             var properties = new ImageStorageProperties();
             properties.getUpload().setDir(uploads.toString());
@@ -412,6 +415,113 @@ class AccountDeletionDatabaseTest {
         assertThat(community.getPost(post).contactInfo()).isEqualTo("contact");
         assertThat(community.getPost(post).status()).isEqualTo(PostStatus.OPEN);
         assertThat(community.getPost(post).imageUrls()).containsExactly(photo);
+    }
+
+    @Test
+    void externalJournalFailureLeavesAccountAndPhotosUntouched() throws Exception {
+        var user = user(false);
+        String photo = image(user.getId());
+        jdbc.update("UPDATE users SET profile_image = ? WHERE id = ?", photo, user.getId());
+        org.mockito.Mockito.doThrow(new IllegalStateException("storage unavailable")).when(journalClient)
+                .send(org.mockito.ArgumentMatchers.eq("prepare"), org.mockito.ArgumentMatchers.any());
+        assertThatThrownBy(() -> service.delete(user.getId(), new DeleteAccountRequest("탈퇴", null)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(users.existsById(user.getId())).isTrue();
+        assertThat(Files.exists(uploads.resolve(photos.localFilename(photo)))).isTrue();
+        org.mockito.Mockito.verify(journalClient).send(org.mockito.ArgumentMatchers.eq("cancel"), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void unconfirmedCommitIsDurableAndRetried() {
+        var user = user(false);
+        org.mockito.Mockito.doThrow(new IllegalStateException("temporary failure")).when(journalClient)
+                .send(org.mockito.ArgumentMatchers.eq("commit"), org.mockito.ArgumentMatchers.any());
+        service.delete(user.getId(), new DeleteAccountRequest("탈퇴", null));
+        assertThat(users.existsById(user.getId())).isFalse();
+        var captor = org.mockito.ArgumentCaptor.forClass(AccountErasureRecord.class);
+        org.mockito.Mockito.verify(journalClient).send(org.mockito.ArgumentMatchers.eq("prepare"), captor.capture());
+        String event = captor.getValue().eventId();
+        assertThat(jdbc.queryForObject("SELECT confirmed_at IS NULL FROM account_erasure_events WHERE event_id = ?::uuid", Boolean.class, event)).isTrue();
+        org.mockito.Mockito.reset(journalClient);
+        journal.retryPending();
+        assertThat(jdbc.queryForObject("SELECT confirmed_at IS NOT NULL FROM account_erasure_events WHERE event_id = ?::uuid", Boolean.class, event)).isTrue();
+    }
+
+    @Test
+    void replayErasesRestoredAccountPhotoAndIsIdempotentWithoutNewJournalEvents() throws Exception {
+        var user = user(false);
+        String photo = image(user.getId());
+        String name = photos.localFilename(photo);
+        jdbc.update("UPDATE users SET profile_image = ? WHERE id = ?", photo, user.getId());
+        String snapshot = jdbc.queryForObject("SELECT row_to_json(u)::text FROM users u WHERE id = ?", String.class, user.getId());
+        long post = jdbc.queryForObject("INSERT INTO community_posts(user_id, type, title, content) VALUES (?, 'FOOD_REVIEW', 'restore-test', 'preserve') RETURNING id", Long.class, user.getId());
+        service.delete(user.getId(), new DeleteAccountRequest("탈퇴", null));
+        var captor = org.mockito.ArgumentCaptor.forClass(AccountErasureRecord.class);
+        org.mockito.Mockito.verify(journalClient).send(org.mockito.ArgumentMatchers.eq("prepare"), captor.capture());
+        AccountErasureRecord record = captor.getValue();
+        jdbc.update("INSERT INTO users SELECT * FROM json_populate_record(NULL::users, ?::json)", snapshot);
+        jdbc.update("UPDATE community_posts SET user_id = ? WHERE id = ?", user.getId(), post);
+        Files.writeString(uploads.resolve(name), "restored photo");
+        org.mockito.Mockito.clearInvocations(journalClient);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "restoring", true);
+        try {
+            service.deleteRestoredAccount(record);
+            var totals = anonymousCounts();
+            service.deleteRestoredAccount(record);
+            assertThat(anonymousCounts()).isEqualTo(totals);
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "restoring", false);
+        }
+        assertThat(users.existsById(user.getId())).isFalse();
+        assertThat(Files.exists(uploads.resolve(name))).isFalse();
+        assertThat(community.getPost(post).userId()).isNull();
+        assertThat(community.getPost(post).content()).isEqualTo("preserve");
+        org.mockito.Mockito.verifyNoInteractions(journalClient);
+    }
+
+    @Test
+    void replayRestoresDelegationBeforePreservingSharedDogAndFamilyWalk() throws Exception {
+        var owner = user(false);
+        var successor = user(false);
+        long family = jdbc.queryForObject("INSERT INTO households(name, invite_code) VALUES ('replay-family', ?) RETURNING id", Long.class, UUID.randomUUID().toString().replace("-", "").substring(0, 20));
+        jdbc.update("INSERT INTO household_members(household_id, user_id, role, joined_at) VALUES (?, ?, 'OWNER', CURRENT_TIMESTAMP), (?, ?, 'MEMBER', CURRENT_TIMESTAMP)", family, owner.getId(), family, successor.getId());
+        String snapshot = jdbc.queryForObject("SELECT row_to_json(u)::text FROM users u WHERE id = ?", String.class, owner.getId());
+        long dog = jdbc.queryForObject("INSERT INTO dogs(user_id, household_id, name) VALUES (?, ?, 'shared-replay') RETURNING id", Long.class, owner.getId(), family);
+        long sharedWalk = walk(successor);
+        jdbc.update("INSERT INTO walk_session_dogs(session_id, dog_id) VALUES (?, ?)", sharedWalk, dog);
+        jdbc.update("UPDATE household_members SET role = CASE WHEN user_id = ? THEN 'OWNER' ELSE 'MEMBER' END WHERE household_id = ?", successor.getId(), family);
+        service.delete(owner.getId(), new DeleteAccountRequest("탈퇴", null));
+        var captor = org.mockito.ArgumentCaptor.forClass(AccountErasureRecord.class);
+        org.mockito.Mockito.verify(journalClient).send(org.mockito.ArgumentMatchers.eq("prepare"), captor.capture());
+        jdbc.update("INSERT INTO users SELECT * FROM json_populate_record(NULL::users, ?::json)", snapshot);
+        jdbc.update("UPDATE household_members SET role = 'MEMBER' WHERE user_id = ?", successor.getId());
+        jdbc.update("INSERT INTO household_members(household_id, user_id, role, joined_at) VALUES (?, ?, 'OWNER', CURRENT_TIMESTAMP)", family, owner.getId());
+        jdbc.update("UPDATE dogs SET user_id = ? WHERE id = ?", owner.getId(), dog);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "restoring", true);
+        try {
+            service.deleteRestoredAccount(captor.getValue());
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "restoring", false);
+        }
+        assertThat(users.existsById(owner.getId())).isFalse();
+        assertThat(jdbc.queryForObject("SELECT user_id FROM dogs WHERE id = ?", Long.class, dog)).isEqualTo(successor.getId());
+        assertThat(jdbc.queryForObject("SELECT role FROM household_members WHERE user_id = ?", String.class, successor.getId())).isEqualTo("OWNER");
+        assertThat(count("walk_session_dogs", "session_id", sharedWalk)).isEqualTo(1);
+    }
+
+    @Test
+    void replayRejectsDisabledModeOrReusedIdentity() {
+        var user = user(false);
+        var record = new AccountErasureRecord(UUID.randomUUID().toString(), user.getId(), journal.createdMicros(user.getId()) + 1,
+                java.time.Instant.now().toString(), null, null, null, List.of());
+        assertThatThrownBy(() -> service.deleteRestoredAccount(record)).isInstanceOf(IllegalStateException.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "restoring", true);
+        try {
+            assertThatThrownBy(() -> service.deleteRestoredAccount(record)).isInstanceOf(IllegalStateException.class);
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "restoring", false);
+        }
+        assertThat(users.existsById(user.getId())).isTrue();
     }
 
     @Test

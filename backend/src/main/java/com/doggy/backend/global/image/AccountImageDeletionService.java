@@ -62,6 +62,10 @@ public class AccountImageDeletionService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void queue(Long userId, Collection<String> deletedReferences) {
+        queueFiles(userId, candidates(userId, deletedReferences));
+    }
+
+    public Set<String> candidates(Long userId, Collection<String> deletedReferences) {
         Set<String> candidates = new HashSet<>();
         for (String url : deletedReferences) {
             String filename = localFilename(url);
@@ -76,6 +80,16 @@ public class AccountImageDeletionService {
                     .forEach(candidates::add);
         } catch (IOException e) {
             throw new IllegalStateException("탈퇴 사진 목록을 확인하지 못했습니다", e);
+        }
+        return candidates;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void queueFiles(Long userId, Collection<String> filenames) {
+        Set<String> candidates = new HashSet<>(filenames);
+        if (candidates.stream().anyMatch(name -> !FILENAME.matcher(name).matches()
+                || (name.startsWith("u") && !name.startsWith("u" + userId + "_")))) {
+            throw new IllegalArgumentException("Invalid erasure photo filename");
         }
         if (candidates.isEmpty()) return;
         Set<String> shared = referenced(candidates);

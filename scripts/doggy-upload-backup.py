@@ -19,7 +19,7 @@ s3 = boto3.client(
     config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
 )
 
-for name in ("postgres.dump", "images.tar.gz", "SHA256SUMS"):
+for name in ("postgres.dump", "images.tar.gz", "backup.json", "SHA256SUMS"):
     path = backup_dir / name
     with path.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()

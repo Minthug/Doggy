@@ -1,0 +1,18 @@
+[Unit]
+Description=Doggy external erasure journal request
+
+[Service]
+User=doggy-erasure
+Group=doggy-erasure
+EnvironmentFile=/etc/doggy-backup-object-storage.env
+ExecStart=/usr/local/sbin/doggy-erasure-journal
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=25
+MemoryMax=96M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

@@ -8,6 +8,7 @@ import com.doggy.backend.global.exception.BusinessException;
 import com.doggy.backend.global.image.AccountImageDeletionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,10 @@ public class AccountDeletionService {
     private final PasswordEncoder passwords;
     private final JdbcTemplate jdbc;
     private final AccountImageDeletionService photos;
+    private final AccountErasureJournal journal;
+
+    @Value("${doggy.restore.erasure:false}")
+    private boolean restoring;
 
     private record Member(long userId, String role) {}
 
@@ -39,6 +44,22 @@ public class AccountDeletionService {
             }
         });
 
+        erase(userId, null);
+    }
+
+    @Transactional
+    public void deleteRestoredAccount(AccountErasureRecord record) {
+        if (!restoring) throw new IllegalStateException("Restore mode required");
+        var identity = jdbc.queryForList("SELECT (extract(epoch FROM created_at) * 1000000)::bigint FROM users WHERE id = ? FOR UPDATE", Long.class, record.userId());
+        if (identity.isEmpty()) {
+            photos.queueFiles(record.userId(), record.imageFiles());
+            return;
+        }
+        if (identity.getFirst() != record.createdMicros()) throw new IllegalStateException("Restored account identity mismatch");
+        erase(record.userId(), record);
+    }
+
+    private void erase(Long userId, AccountErasureRecord replay) {
         var householdIds = jdbc.queryForList("""
                 SELECT h.id FROM households h JOIN household_members m ON m.household_id = h.id
                 WHERE m.user_id = ? FOR UPDATE OF h
@@ -47,6 +68,19 @@ public class AccountDeletionService {
         List<Member> members = householdId == null ? List.of() : jdbc.query(
                 "SELECT user_id, role FROM household_members WHERE household_id = ? ORDER BY id",
                 (rs, row) -> new Member(rs.getLong(1), rs.getString(2)), householdId);
+        if (replay != null) {
+            if (!java.util.Objects.equals(householdId, replay.householdId())) throw new IllegalStateException("Restored household mismatch");
+            if (members.size() > 1) {
+                if (replay.successorId() == null || members.stream().noneMatch(m -> m.userId() == replay.successorId())
+                        || journal.createdMicros(replay.successorId()) != replay.successorCreatedMicros()) {
+                    throw new IllegalStateException("Restored family successor unavailable");
+                }
+                jdbc.update("UPDATE household_members SET role = CASE WHEN user_id = ? THEN 'OWNER' ELSE 'MEMBER' END WHERE household_id = ?",
+                        replay.successorId(), householdId);
+                members = jdbc.query("SELECT user_id, role FROM household_members WHERE household_id = ? ORDER BY id",
+                        (rs, row) -> new Member(rs.getLong(1), rs.getString(2)), householdId);
+            }
+        }
         if (members.size() > 1 && members.stream().anyMatch(member -> member.userId() == userId && "OWNER".equals(member.role()))) {
             throw BusinessException.badRequest("가족 관리에서 다른 구성원에게 관리자 권한을 위임한 뒤 탈퇴해주세요");
         }
@@ -57,6 +91,14 @@ public class AccountDeletionService {
                 UNION ALL SELECT i.image_url FROM community_post_images i
                     JOIN community_posts p ON p.id = i.post_id WHERE p.user_id = ?
                 """, String.class, userId, userId, userId));
+        var imageFiles = photos.candidates(userId, references);
+        if (replay == null) {
+            Long successor = members.stream().filter(m -> "OWNER".equals(m.role()) && m.userId() != userId)
+                    .map(Member::userId).findFirst().orElse(null);
+            journal.prepare(userId, householdId, successor, imageFiles);
+        } else {
+            imageFiles.addAll(replay.imageFiles());
+        }
         var spots = jdbc.queryForList("""
                 SELECT spot.id FROM marking_spots spot WHERE EXISTS (
                     SELECT 1 FROM marking_spot_visits v
@@ -153,6 +195,7 @@ public class AccountDeletionService {
                         last_visited_at = (SELECT max(visited_at) FROM marking_spot_visits WHERE spot_id = ?) WHERE id = ?
                     """, spotId, spotId, spotId);
         }
-        photos.queue(userId, references);
+        imageFiles.addAll(photos.candidates(userId, references));
+        photos.queueFiles(userId, imageFiles);
     }
 }

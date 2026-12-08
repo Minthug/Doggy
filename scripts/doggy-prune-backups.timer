@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly Doggy backup expiry check
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=doggy-prune-backups.service
+
+[Install]
+WantedBy=timers.target

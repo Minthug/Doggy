@@ -5,9 +5,13 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
+      - 'scripts/doggy-*'
+      - 'scripts/test_backup_safety.py'
   pull_request:
     paths:
       - 'backend/**'
+      - 'scripts/doggy-*'
+      - 'scripts/test_backup_safety.py'
       - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
 
@@ -65,6 +69,9 @@ jobs:
           docker exec "${{ job.services.db.id }}" createdb -U doggy doggy_marking_feedback_test
           docker exec "${{ job.services.db.id }}" createdb -U doggy doggy_auth_tx_test
           docker exec "${{ job.services.db.id }}" psql -U doggy -d doggy_walk_repo_test -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS postgis'
+
+      - name: Test backup safety
+        run: python3 -m unittest discover -s scripts -p test_backup_safety.py
 
       - name: Test and build jar
         run: |

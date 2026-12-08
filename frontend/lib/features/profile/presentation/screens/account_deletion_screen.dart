@@ -98,7 +98,7 @@ class _AccountDeletionScreenState extends ConsumerState<AccountDeletionScreen> {
           ),
           const SizedBox(height: 12),
           const Text(
-            '기존 백업 사본의 자동 파기와 소셜 서비스 자체의 계정·사진 삭제는 아직 이 기능에 포함되지 않습니다.',
+            '백업은 내부 72시간·외부 30일 만료 정책으로 정리하며, 복원할 때 탈퇴 정보를 다시 삭제합니다. 재삭제용 최소 기록에는 37일 만료 정책을 적용합니다. 오류로 처리를 확정하지 못한 기록은 해결 전까지 보관하며 복원을 중단합니다. 소셜 서비스 자체의 계정·사진은 별도로 관리해주세요.',
             style: TextStyle(color: Colors.deepOrange, height: 1.6),
           ),
           const SizedBox(height: 24),

@@ -1,0 +1,10 @@
+[Unit]
+Description=Expire Doggy local backups after 72 hours
+OnFailure=doggy-backup-alert.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/doggy-prune-backups --apply
+User=root
+NoNewPrivileges=yes
+ProtectHome=yes
