@@ -43,7 +43,10 @@ def run(args, **kwargs):
 
 
 def sql(statement, database='postgres'):
-    return run(['runuser', '-u', 'postgres', '--', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-At', '-d', database, '-c', statement], capture_output=True).stdout.strip()
+    try:
+        return run(['runuser', '-u', 'postgres', '--', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-At', '-d', database, '-c', statement], capture_output=True).stdout.strip()
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError('Restore SQL failed: ' + error.stderr.strip()[:500]) from None
 
 
 def identifier(value):
@@ -160,7 +163,7 @@ def main():
         with (directory / 'postgres.dump').open('rb') as dump:
             run(['runuser', '-u', 'postgres', '--', 'pg_restore', '--exit-on-error', '--no-owner', '--no-acl',
                  '-d', stage_db], stdin=dump, stdout=subprocess.DEVNULL)
-        ownership = sql("SELECT format('ALTER %s %I.%I OWNER TO %I;', CASE c.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'TABLE' END, n.nspname, c.relname, '" + role + "') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p','S','v','m') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')", stage_db)
+        ownership = sql("SELECT format('ALTER %s %I.%I OWNER TO %I;', CASE c.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'TABLE' END, n.nspname, c.relname, '" + role + "') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r','p','S','v','m') AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e') ORDER BY (c.relkind = 'S')", stage_db)
         if ownership:
             sql(ownership, stage_db)
         sql('ALTER SCHEMA public OWNER TO ' + identifier(role), stage_db)
@@ -179,6 +182,11 @@ def main():
         with (stage_root / 'process.log').open('w') as log:
             run(['runuser', '-u', 'doggy', '--', 'java', '-Xmx192m', '-jar', '/app/doggy.jar',
                  '--server.address=127.0.0.1', '--server.port=0', '--doggy.restore.erasure=true',
+                 '--spring.datasource.url=jdbc:postgresql://127.0.0.1:5432/' + stage_db,
+                 '--image.upload.dir=' + str(stage_images),
+                 '--logging.file.name=' + str(stage_root / 'restore.log'),
+                 '--fcm.credentials-path=file:/nonexistent-restore-fcm.json', '--FCM_CREDENTIALS_BASE64=',
+                 '--alert.discord.webhook-url=', '--weather.api.key=',
                  '--doggy.restore.journal=' + str(journal_file), '--batch.kakao.enabled=false',
                  '--batch.public-data.enabled=false', '--weather.marking-rain.enabled=false',
                  '--spring.datasource.hikari.maximum-pool-size=2', '--spring.datasource.hikari.minimum-idle=1'],

@@ -5,13 +5,9 @@ on:
     branches: [main]
     paths:
       - 'backend/**'
-      - 'scripts/doggy-*'
-      - 'scripts/test_backup_safety.py'
   pull_request:
     paths:
       - 'backend/**'
-      - 'scripts/doggy-*'
-      - 'scripts/test_backup_safety.py'
       - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
 
