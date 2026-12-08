@@ -36,3 +36,6 @@ frontend/build/
 
 # iOS CocoaPods (자동 재생성됨)
 frontend/ios/Podfile.lock
+
+# OAuth provider-token encryption key (outside public image storage)
+oauth-token.key

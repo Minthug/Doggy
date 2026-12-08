@@ -25,6 +25,7 @@ public class AccountDeletionService {
     private final JdbcTemplate jdbc;
     private final AccountImageDeletionService photos;
     private final AccountErasureJournal journal;
+    private final com.doggy.backend.global.security.oauth2.OAuthUnlinkService social;
 
     @Value("${doggy.restore.erasure:false}")
     private boolean restoring;
@@ -93,6 +94,7 @@ public class AccountDeletionService {
                 """, String.class, userId, userId, userId));
         var imageFiles = photos.candidates(userId, references);
         if (replay == null) {
+            social.unlink(userId);
             Long successor = members.stream().filter(m -> "OWNER".equals(m.role()) && m.userId() != userId)
                     .map(Member::userId).findFirst().orElse(null);
             journal.prepare(userId, householdId, successor, imageFiles);

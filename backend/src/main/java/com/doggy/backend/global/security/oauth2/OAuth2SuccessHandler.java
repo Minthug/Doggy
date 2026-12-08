@@ -15,6 +15,8 @@ import java.io.IOException;
 public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
     private final OAuth2LoginCodeService loginCodeService;
+    private final org.springframework.security.oauth2.client.OAuth2AuthorizedClientService authorizedClients;
+    private final OAuthTokenVault vault;
     private final SessionOAuth2AuthorizationRequestRepository authorizationRequestRepository;
 
     @Override
@@ -23,16 +25,24 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
                                         Authentication authentication) throws IOException {
         UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
 
-        String challenge = authorizationRequestRepository.consumeAppChallenge(request);
-        if (challenge == null) {
-            response.sendError(HttpServletResponse.SC_BAD_REQUEST, "OAuth2 앱 로그인 요청이 없습니다");
-            return;
+        String registration = ((org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken) authentication).getAuthorizedClientRegistrationId();
+        try {
+            String challenge = authorizationRequestRepository.consumeAppChallenge(request);
+            if (challenge == null) {
+                response.sendError(HttpServletResponse.SC_BAD_REQUEST, "OAuth2 앱 로그인 요청이 없습니다");
+                return;
+            }
+            var client = authorizedClients.loadAuthorizedClient(registration, principal.getName());
+            if (client == null) throw new IllegalStateException("OAuth authorized client missing");
+            vault.capture(principal.getId(), client);
+            String code = loginCodeService.createCode(principal.getId(), challenge);
+            getRedirectStrategy().sendRedirect(request, response, "doggy://auth/callback?code=" + code + "&challenge=" + challenge);
+        } catch (com.doggy.backend.global.exception.BusinessException e) {
+            response.sendError(e.getStatus().value(), e.getMessage());
+        } catch (RuntimeException e) {
+            response.sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "소셜 로그인 처리에 실패했어요. 다시 시도해주세요.");
+        } finally {
+            authorizedClients.removeAuthorizedClient(registration, principal.getName());
         }
-
-        String code = loginCodeService.createCode(principal.getId(), challenge);
-
-        String redirectUrl = "doggy://auth/callback?code=" + code + "&challenge=" + challenge;
-
-        getRedirectStrategy().sendRedirect(request, response, redirectUrl);
     }
 }

@@ -15,6 +15,7 @@ class _AccountDeletionScreenState extends ConsumerState<AccountDeletionScreen> {
   final _password = TextEditingController();
   bool _deleting = false;
   String? _error;
+  bool _reauthRequired = false;
 
   @override
   void dispose() {
@@ -48,17 +49,20 @@ class _AccountDeletionScreenState extends ConsumerState<AccountDeletionScreen> {
     setState(() {
       _deleting = true;
       _error = null;
+      _reauthRequired = false;
     });
     try {
       await ref.read(authActionProvider).deleteAccount(_password.text);
     } catch (error) {
       if (!mounted) return;
       final body = error is DioException ? error.response?.data : null;
-      setState(
-        () => _error = body is Map && body['message'] is String
+      setState(() {
+        _reauthRequired =
+            error is DioException && error.response?.statusCode == 409;
+        _error = body is Map && body['message'] is String
             ? body['message'] as String
-            : '탈퇴 처리에 실패했어요. 연결 상태를 확인하고 다시 시도해주세요.',
-      );
+            : '탈퇴 처리에 실패했어요. 연결 상태를 확인하고 다시 시도해주세요.';
+      });
     } finally {
       if (mounted) setState(() => _deleting = false);
     }
@@ -101,6 +105,11 @@ class _AccountDeletionScreenState extends ConsumerState<AccountDeletionScreen> {
             '백업은 내부 72시간·외부 30일 만료 정책으로 정리하며, 복원할 때 탈퇴 정보를 다시 삭제합니다. 재삭제용 최소 기록에는 37일 만료 정책을 적용합니다. 오류로 처리를 확정하지 못한 기록은 해결 전까지 보관하며 복원을 중단합니다. 소셜 서비스 자체의 계정·사진은 별도로 관리해주세요.',
             style: TextStyle(color: Colors.deepOrange, height: 1.6),
           ),
+          const SizedBox(height: 12),
+          const Text(
+            '소셜 가입은 카카오·네이버·구글과 Doggy의 연결도 해제합니다. 연결 정보가 만료됐다면 같은 소셜 계정으로 다시 로그인한 뒤 탈퇴를 진행해주세요. 소셜 계정 자체는 삭제하지 않습니다.',
+            style: TextStyle(height: 1.6),
+          ),
           const SizedBox(height: 24),
           TextField(
             controller: _password,
@@ -126,6 +135,13 @@ class _AccountDeletionScreenState extends ConsumerState<AccountDeletionScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 16),
               child: Text(_error!, style: const TextStyle(color: Colors.red)),
+            ),
+          if (_reauthRequired)
+            TextButton(
+              onPressed: _deleting
+                  ? null
+                  : () => Navigator.pushNamed(context, '/login'),
+              child: const Text('소셜 계정으로 다시 로그인'),
             ),
           const SizedBox(height: 24),
           FilledButton(

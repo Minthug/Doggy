@@ -59,6 +59,7 @@ class AccountDeletionDatabaseTest {
     @Autowired CommunityService community;
     @MockitoBean ImageStorageService imageStorage;
     @MockitoBean AccountErasureJournalClient journalClient;
+    @MockitoBean com.doggy.backend.global.security.oauth2.OAuthUnlinkService social;
 
     @TestConfiguration
     static class Config {

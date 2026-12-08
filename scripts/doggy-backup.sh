@@ -32,7 +32,7 @@ if [[ -z "$DB_NAME" ]]; then
   exit 1
 fi
 
-sudo -u postgres pg_dump -Fc -Z 9 --exclude-table-data=public.account_erasure_events -d "$DB_NAME" > "$DEST/postgres.dump"
+sudo -u postgres pg_dump -Fc -Z 9 --exclude-table-data=public.account_erasure_events --exclude-table-data=public.oauth_provider_tokens -d "$DB_NAME" > "$DEST/postgres.dump"
 test -s "$DEST/postgres.dump"
 pg_restore --list "$DEST/postgres.dump" > /dev/null
 

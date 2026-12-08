@@ -9,6 +9,8 @@ import java.util.Optional;
 
 public interface UserAuthRepository extends JpaRepository<UserAuth, Long> {
 
+    List<UserAuth> findAllByUser_IdOrderByIdAsc(Long userId);
+
     Optional<UserAuth> findByAuthTypeAndEmail(AuthType authType, String email);
 
     Optional<UserAuth> findByAuthTypeAndProviderId(AuthType authType, String providerId);

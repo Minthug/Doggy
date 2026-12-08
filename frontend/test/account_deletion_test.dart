@@ -19,6 +19,7 @@ class _Action extends AuthAction {
   _Action(super.ref);
   int calls = 0;
   bool fail = true;
+  int statusCode = 400;
 
   @override
   Future<void> deleteAccount(String password) async {
@@ -29,7 +30,7 @@ class _Action extends AuthAction {
         requestOptions: request,
         response: Response(
           requestOptions: request,
-          statusCode: 400,
+          statusCode: statusCode,
           data: {'message': '비밀번호를 확인해주세요'},
         ),
       );
@@ -100,6 +101,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(action.calls, 2);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('소셜 재인증이 필요하면 계정을 유지하고 로그인 화면으로 안내한다', (tester) async {
+    late _Action action;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authActionProvider.overrideWith(
+            (ref) => action = _Action(ref)..statusCode = 409,
+          ),
+        ],
+        child: MaterialApp(
+          home: const AccountDeletionScreen(),
+          routes: {
+            '/login': (_) => const Scaffold(body: Text('소셜 로그인 테스트 화면')),
+          },
+        ),
+      ),
+    );
+    final button = find.widgetWithText(FilledButton, '회원 탈퇴');
+    await tester.scrollUntilVisible(
+      button,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.enterText(find.byType(TextField).at(1), '탈퇴');
+    await tester.pump();
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('탈퇴하기'));
+    await tester.pumpAndSettle();
+    expect(action.calls, 1);
+    final login = find.text('소셜 계정으로 다시 로그인');
+    await tester.ensureVisible(login);
+    await tester.tap(login);
+    await tester.pumpAndSettle();
+    expect(find.text('소셜 로그인 테스트 화면'), findsOneWidget);
   });
 
   for (final scenario in [(false, false), (true, false), (true, true)]) {
