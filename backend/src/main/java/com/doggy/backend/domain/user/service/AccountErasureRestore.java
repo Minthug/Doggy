@@ -57,6 +57,7 @@ public class AccountErasureRestore implements CommandLineRunner {
         }
         long expired = jdbc.queryForObject("SELECT count(*) FROM walk_sessions WHERE status = 'COMPLETED' AND started_at < CURRENT_TIMESTAMP - INTERVAL '7 days' AND details_purged_at IS NULL", Long.class);
         if (expired > 0) throw new IllegalStateException("Expired GPS remains in restored database");
+        jdbc.update("DELETE FROM walk_locations WHERE walk_session_id IN (SELECT id FROM walk_sessions WHERE status = 'COMPLETED' AND started_at < CURRENT_TIMESTAMP - INTERVAL '7 days')");
         jdbc.update("DELETE FROM refresh_tokens");
         System.out.println("restore_erasure=verified records=" + records.length);
         System.exit(SpringApplication.exit(context, () -> 0));

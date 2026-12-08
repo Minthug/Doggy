@@ -1,4 +1,5 @@
 import datetime as dt
+import base64
 import hashlib
 import importlib.util
 import io
@@ -121,6 +122,17 @@ class BackupSafetyTest(unittest.TestCase):
                 manifest(created)
                 with self.assertRaises(ValueError):
                     restore.verify_backup(root, coverage, now)
+
+    def test_apply_rotates_old_access_token_secret_without_changing_database_config(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / '.env'
+            path.write_text('DB_URL=jdbc:postgresql://localhost/test\nJWT_SECRET=old-key\n')
+            restore.rotate_jwt(path)
+            values = restore.envfile(path)
+            self.assertEqual('jdbc:postgresql://localhost/test', values['DB_URL'])
+            self.assertEqual(48, len(base64.b64decode(values['JWT_SECRET'])))
+            self.assertNotEqual('old-key', values['JWT_SECRET'])
+            self.assertEqual(0o600, path.stat().st_mode & 0o777)
 
     def test_image_extraction_rejects_traversal_symlinks_and_duplicates(self):
         for name, kind in (('../escape', tarfile.REGTYPE), ('./link', tarfile.SYMTYPE)):

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Restore into an isolated database, reapply erasures, then optionally promote offline."""
 import argparse
+import base64
+import secrets
 import datetime as dt
 import fcntl
 import hashlib
@@ -88,6 +90,21 @@ def extract_images(archive, target, image_pattern):
             with source.extractfile(item) as content, destination.open('xb') as output:
                 shutil.copyfileobj(content, output)
             os.chmod(destination, 0o600)
+
+
+def rotate_jwt(path):
+    lines = [line for line in path.read_text().splitlines() if not line.startswith('JWT_SECRET=')]
+    lines.append('JWT_SECRET=' + base64.b64encode(secrets.token_bytes(48)).decode())
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, prefix='.restore-env-', delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            output.write('\n'.join(lines) + '\n')
+            output.flush()
+            os.fsync(output.fileno())
+            os.chmod(temporary, 0o600)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def main():
@@ -180,6 +197,7 @@ def main():
         image_root.rename(old_images)
         stage_images.rename(image_root)
         promoted = True
+        rotate_jwt(Path("/app/.env"))
         guard.unlink()
         run(['systemctl', 'start', 'doggy'])
         import urllib.request
