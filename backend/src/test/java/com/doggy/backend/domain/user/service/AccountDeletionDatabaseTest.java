@@ -246,6 +246,33 @@ class AccountDeletionDatabaseTest {
     }
 
     @Test
+    @Transactional
+    void migrationRepairsLegacyAuthDogWalkAndPreferenceConstraintsBeforeErasure() throws Exception {
+        for (String table : new String[]{"user_auth", "dogs", "walk_sessions", "walk_points", "walk_route_likes", "walk_route_bookmarks", "walk_route_tags", "place_votes", "push_settings"}) {
+            var constraints = jdbc.query("SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = ?::regclass AND contype = 'f'",
+                    (rs, row) -> new String[]{rs.getString(1), rs.getString(2)}, table);
+            for (var constraint : constraints) {
+                jdbc.execute("ALTER TABLE " + table + " DROP CONSTRAINT \"" + constraint[0] + "\"");
+                jdbc.execute("ALTER TABLE " + table + " ADD CONSTRAINT \"" + constraint[0] + "\" "
+                        + constraint[1].replace("ON DELETE CASCADE", "ON DELETE NO ACTION").replace("ON DELETE SET NULL", "ON DELETE NO ACTION"));
+            }
+        }
+        jdbc.execute(new org.springframework.core.io.ClassPathResource(
+                "db/migration/V39__align_legacy_account_erasure_foreign_keys.sql")
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND confrelid = 'users'::regclass AND confdeltype = 'a'", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT confdeltype::text FROM pg_constraint WHERE conrelid = 'dogs'::regclass AND confrelid = 'households'::regclass", String.class)).isEqualTo("n");
+        var user = user(false);
+        long dog = jdbc.queryForObject("INSERT INTO dogs(user_id, name) VALUES (?, 'legacy-restore') RETURNING id", Long.class, user.getId());
+        long session = walk(user);
+        jdbc.update("INSERT INTO walk_points(session_id, lat, lng, recorded_at) VALUES (?, 37, 127, CURRENT_TIMESTAMP)", session);
+        service.delete(user.getId(), new DeleteAccountRequest("탈퇴", null));
+        assertThat(count("user_auth", "user_id", user.getId())).isZero();
+        assertThat(count("dogs", "id", dog)).isZero();
+        assertThat(count("walk_points", "session_id", session)).isZero();
+    }
+
+    @Test
     void wrongPasswordAndMissingConfirmationLeaveAccountAndPhotosUntouched() throws Exception {
         var user = user(true);
         String avatar = image(user.getId());

@@ -44,7 +44,7 @@ public class AccountErasureJournalClient {
                 return null;
             });
             try {
-                request.get(15, TimeUnit.SECONDS);
+                request.get(30, TimeUnit.SECONDS);
             } catch (Exception e) {
                 channel.close();
                 request.cancel(true);

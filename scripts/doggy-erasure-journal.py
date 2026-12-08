@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+import time
 import uuid
 
 PREFIX = 'doggy-erasure/'
@@ -20,8 +21,8 @@ def client():
     return boto3.client('s3', endpoint_url='https://kr.object.ncloudstorage.com', region_name='kr-standard',
                         aws_access_key_id=os.environ['DOGGY_OBJECT_ACCESS_KEY'],
                         aws_secret_access_key=os.environ['DOGGY_OBJECT_SECRET_KEY'],
-                        config=Config(signature_version='s3v4', connect_timeout=3, read_timeout=5,
-                                      retries={'max_attempts': 1}, s3={'addressing_style': 'path'}))
+                        config=Config(signature_version='s3v4', connect_timeout=2, read_timeout=3,
+                                      retries={'total_max_attempts': 1}, s3={'addressing_style': 'path'}))
 
 
 def encoded(value):
@@ -129,16 +130,25 @@ def main():
             write_once(s3, bucket, COVERAGE, {'since': dt.datetime.now(dt.timezone.utc).isoformat()})
         print('erasure_coverage=initialized')
         return
+    started = time.monotonic()
+    failed = False
     try:
         request = sys.stdin.buffer.readline(LIMIT + 2)
         if len(request) > LIMIT + 1 or not request.endswith(b'\n'):
             raise ValueError('Invalid request size')
         handle(s3, bucket, json.loads(request))
-        print('{"ok":true}', flush=True)
     except Exception as error:
-        print('{"ok":false}', flush=True)
+        failed = True
         print('erasure_journal_error=' + type(error).__name__, file=sys.stderr)
+    finally:
+        print('erasure_journal_ms=' + str(round((time.monotonic() - started) * 1000)), file=sys.stderr)
+    try:
+        print(json.dumps({'ok': not failed}), flush=True)
+    except BrokenPipeError:
+        os._exit(1 if failed else 0)
+    if failed:
         raise SystemExit(1)
+
 
 
 if __name__ == '__main__':
