@@ -52,6 +52,19 @@ import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
 class MarkingSpotServiceTest {
+    @Test
+    void boundedMapRejectsInvalidOrUnboundedRequestsBeforeQuerying() {
+        var scope = com.doggy.backend.domain.walk.dto.MarkingSpotMapScope.OTHERS;
+        assertThatThrownBy(() -> service().getMapSpots(1L, Double.NaN, 127, 38, 127.01, 1, scope))
+                .isInstanceOf(com.doggy.backend.global.exception.BusinessException.class);
+        assertThatThrownBy(() -> service().getMapSpots(1L, 38, 127, 37, 127.01, 1, scope))
+                .isInstanceOf(com.doggy.backend.global.exception.BusinessException.class);
+        assertThatThrownBy(() -> service().getMapSpots(1L, 37, 127, 38, 128, 1, scope))
+                .hasMessageContaining("확대");
+        assertThatThrownBy(() -> service().getMapSpots(1L, 37, 127, 37.01, 127.01, 2, scope))
+                .hasMessageContaining("조회 기간");
+        org.mockito.Mockito.verifyNoInteractions(spotRepository);
+    }
 
     @Mock com.doggy.backend.global.weather.RainObservationService rainObservationService;
     @Mock MarkingSpotRepository spotRepository;

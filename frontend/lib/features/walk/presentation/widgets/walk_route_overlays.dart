@@ -102,8 +102,9 @@ Future<List<NLatLng>> addWalkRouteOverlays({
 
 Future<void> showWalkRouteOverview(
   NaverMapController controller,
-  List<NLatLng> points,
-) async {
+  List<NLatLng> points, {
+  EdgeInsets padding = const EdgeInsets.fromLTRB(48, 88, 48, 76),
+}) async {
   if (points.isEmpty) return;
   final first = points.first;
   final hasExtent = points.any(
@@ -112,10 +113,7 @@ Future<void> showWalkRouteOverview(
   );
   await controller.updateCamera(
     hasExtent
-        ? NCameraUpdate.fitBounds(
-            NLatLngBounds.from(points),
-            padding: const EdgeInsets.fromLTRB(48, 88, 48, 76),
-          )
+        ? NCameraUpdate.fitBounds(NLatLngBounds.from(points), padding: padding)
         : NCameraUpdate.scrollAndZoomTo(target: first, zoom: 17),
   );
 }

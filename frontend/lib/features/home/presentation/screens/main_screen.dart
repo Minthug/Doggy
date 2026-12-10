@@ -29,8 +29,6 @@ class MainScreen extends ConsumerStatefulWidget {
 }
 
 class _MainScreenState extends ConsumerState<MainScreen> {
-  final _tabs = const [HomeTab(), WalkPlaceTab(), CommunityTab(), ProfileTab()];
-
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(userProfileProvider);
@@ -73,7 +71,15 @@ class _MainScreenState extends ConsumerState<MainScreen> {
       child: Scaffold(
         body: Stack(
           children: [
-            IndexedStack(index: currentIndex, children: _tabs),
+            IndexedStack(
+              index: currentIndex,
+              children: [
+                const HomeTab(),
+                WalkPlaceTab(active: currentIndex == 1),
+                const CommunityTab(),
+                const ProfileTab(),
+              ],
+            ),
             const BannerLayer(),
           ],
         ),

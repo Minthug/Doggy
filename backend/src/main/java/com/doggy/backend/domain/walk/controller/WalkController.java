@@ -210,6 +210,16 @@ public class WalkController {
         return ResponseEntity.ok(markingSpotService.getNearbyMapSpots(principal.getId(), lat, lng, days));
     }
 
+    @GetMapping("/marking-spots/map")
+    public ResponseEntity<List<MarkingSpotMapResponse>> getMapMarkingSpots(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam double south, @RequestParam double west,
+            @RequestParam double north, @RequestParam double east,
+            @RequestParam(defaultValue = "3") int days,
+            @RequestParam(defaultValue = "FAMILY") MarkingSpotMapScope scope) {
+        return ResponseEntity.ok(markingSpotService.getMapSpots(principal.getId(), south, west, north, east, days, scope));
+    }
+
     @PostMapping("/{sessionId}/like")
     public ResponseEntity<Void> toggleLike(
             @AuthenticationPrincipal UserPrincipal principal,

@@ -91,7 +91,7 @@ class AppIntroDialog extends StatelessWidget {
                         icon: Icons.map_outlined,
                         title: '지도 · 산책하고 흔적을 찾아요',
                         text:
-                            '산책 탭에서 기록을 시작하고, 마친 뒤 걸어온 경로를 확인해요. 마킹 여부는 나중에 답해도 돼요. 흔적 지도에서는 집 주변 2km의 인기 마킹 스팟을 볼 수 있어요.',
+                            '산책 탭에서 기록을 시작하고, 마친 뒤 걸어온 경로를 확인해요. 마킹 여부는 나중에 답해도 돼요. 흔적 지도에서는 우리 강아지·다른 강아지·전체를 골라 현재 지도 안의 마킹 스팟을 볼 수 있어요.',
                       ),
                       SizedBox(height: 12),
                       Text(

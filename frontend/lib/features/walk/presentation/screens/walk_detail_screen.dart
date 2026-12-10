@@ -13,6 +13,7 @@ import '../../../home/domain/providers/home_provider.dart';
 import '../models/route_segments.dart';
 import '../widgets/walk_route_overlays.dart';
 import '../widgets/walk_route_replay_button.dart';
+import '../widgets/walk_meet_dog_tile.dart';
 import 'marking_feedback_sheet.dart';
 import 'manual_marking_sheet.dart';
 
@@ -1322,124 +1323,40 @@ class _MeetCardState extends ConsumerState<_MeetCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8),
-        ],
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: const Color(0xFFE8F5E9),
-            backgroundImage: widget.meet.user.profileImage != null
-                ? NetworkImage(widget.meet.user.profileImage!)
-                : null,
-            child: widget.meet.user.profileImage == null
-                ? const Text('🐶', style: TextStyle(fontSize: 20))
-                : null,
-          ),
-          const SizedBox(width: 12),
-
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.meet.user.nickname,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      boxShadow: [
+        BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 8),
+      ],
+    ),
+    child: Column(
+      children: [
+        if (widget.meet.dogs.isEmpty)
+          const Text('등록된 강아지 정보가 없어요', style: TextStyle(color: Colors.grey))
+        else
+          for (final dog in widget.meet.dogs)
+            WalkMeetDogTile(
+              dog: dog,
+              trailing: IconButton(
+                tooltip: '${dog.name} 즐겨찾기',
+                onPressed: _isLoading ? null : () => _toggleFavorite(dog.id),
+                icon: Icon(
+                  _favoritedDogIds.contains(dog.id)
+                      ? Icons.star
+                      : Icons.star_border,
+                  color: _favoritedDogIds.contains(dog.id)
+                      ? const Color(0xFFFFC107)
+                      : Colors.grey,
                 ),
-                const SizedBox(height: 4),
-                if (widget.meet.dogs.isNotEmpty)
-                  Column(
-                    children: widget.meet.dogs.map((dog) {
-                      final isFav = _favoritedDogIds.contains(dog.id);
-                      return Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              dog.breed != null
-                                  ? '${dog.name} · ${dog.breed}'
-                                  : dog.name,
-                              style: const TextStyle(
-                                color: Colors.grey,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: () => _toggleFavorite(dog.id),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
-                              ),
-                              child: Icon(
-                                isFav ? Icons.star : Icons.star_border,
-                                size: 20,
-                                color: isFav
-                                    ? const Color(0xFFFFC107)
-                                    : Colors.grey,
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    }).toList(),
-                  ),
-                if (widget.meet.dogs.any((d) => d.warnings.isNotEmpty))
-                  const SizedBox(height: 6),
-                Wrap(
-                  spacing: 4,
-                  children: widget.meet.dogs
-                      .expand((d) => d.warnings)
-                      .toSet()
-                      .map(
-                        (w) => Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFF3E0),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            '⚠️ ${_warningLabel(w)}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: Color(0xFFE65100),
-                            ),
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _warningLabel(String warning) => switch (warning) {
-    'AGGRESSIVE' => '사나움',
-    'BITING' => '물림 주의',
-    'JUMPING' => '달려듦',
-    'ESCAPING' => '도주 주의',
-    'BARKING' => '짖음 주의',
-    _ => warning,
-  };
+      ],
+    ),
+  );
 }
 
 class _StatItem extends StatelessWidget {

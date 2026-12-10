@@ -12,13 +12,26 @@ import 'package:flutter_test/flutter_test.dart';
 
 const _spots = [
   MarkingSpotMapItem(id: 11, lat: 37.3, lng: 127, familyDogCount: 1),
-  MarkingSpotMapItem(id: 12, lat: 37.301, lng: 127, familyDogCount: 2),
-  MarkingSpotMapItem(id: 13, lat: 37.302, lng: 127, familyDogCount: 0),
+  MarkingSpotMapItem(
+    id: 12,
+    lat: 37.301,
+    lng: 127,
+    familyDogCount: 2,
+    otherDogCount: 1,
+  ),
+  MarkingSpotMapItem(
+    id: 13,
+    lat: 37.302,
+    lng: 127,
+    familyDogCount: 0,
+    otherDogCount: 3,
+  ),
 ];
 
 class _Repository extends WalkRepository {
   _Repository() : super(Dio());
   final daysRequested = <int>[];
+  final scopesRequested = <MarkingSpotMapScope>[];
   bool failNext = false;
   int routeRequests = 0;
   int? detailRequested;
@@ -37,17 +50,25 @@ class _Repository extends WalkRepository {
   }
 
   @override
-  Future<List<MarkingSpotMapItem>> getNearbyMarkingSpots(
-    double lat,
-    double lng, {
+  Future<List<MarkingSpotMapItem>> getMapMarkingSpots({
+    required double south,
+    required double west,
+    required double north,
+    required double east,
     required int days,
+    required MarkingSpotMapScope scope,
   }) async {
     daysRequested.add(days);
+    scopesRequested.add(scope);
     if (failNext) {
       failNext = false;
       throw StateError('offline');
     }
-    if (days == 1 && pendingToday != null) return pendingToday!.future;
+    if (days == 1 &&
+        scope == MarkingSpotMapScope.family &&
+        pendingToday != null) {
+      return pendingToday!.future;
+    }
     return _spots;
   }
 
@@ -87,6 +108,7 @@ Future<void> _open(
   WidgetTester tester,
   _Repository repository, {
   double scale = 1,
+  ValueNotifier<bool>? active,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -130,16 +152,20 @@ Future<void> _open(
           ).copyWith(textScaler: TextScaler.linear(scale)),
           child: child!,
         ),
-        home: DogTraceMapScreen(
-          mapBuilder: (spots, onTap) => Center(
-            child: Wrap(
-              children: [
-                for (final spot in spots)
-                  TextButton(
-                    onPressed: () => onTap(spot),
-                    child: Text('스팟 ${spot.id}'),
-                  ),
-              ],
+        home: ValueListenableBuilder<bool>(
+          valueListenable: active ?? ValueNotifier(true),
+          builder: (_, visible, _) => DogTraceMapScreen(
+            active: visible,
+            mapBuilder: (spots, onTap) => Center(
+              child: Wrap(
+                children: [
+                  for (final spot in spots)
+                    TextButton(
+                      onPressed: () => onTap(spot),
+                      child: Text('스팟 ${spot.id}'),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -152,6 +178,113 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets('다른 강아지와 전체 필터는 함께 방문한 장소를 포함한다', (tester) async {
+    final repository = _Repository();
+    await _open(tester, repository);
+    await tester.tap(find.text('다른 강아지'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('스팟 11'), findsNothing);
+    expect(find.text('스팟 12'), findsOneWidget);
+    expect(find.text('스팟 13'), findsOneWidget);
+    expect(find.text('다른 강아지 마킹 스팟 2곳'), findsOneWidget);
+    expect(find.text('우리 가족 산책 경로 · 초록 선'), findsNothing);
+    await tester.tap(find.text('전체'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('전체 마킹 스팟 3곳'), findsOneWidget);
+    expect(find.text('스팟 11'), findsOneWidget);
+    await tester.tap(find.text('우리 강아지'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('스팟 13'), findsNothing);
+    expect(repository.scopesRequested, [
+      MarkingSpotMapScope.family,
+      MarkingSpotMapScope.others,
+      MarkingSpotMapScope.all,
+      MarkingSpotMapScope.family,
+    ]);
+    expect(repository.routeRequests, 0);
+  });
+
+  testWidgets('필터를 바꾸면 이전 가족 스팟 응답이 새 목록을 덮지 않는다', (tester) async {
+    final repository = _Repository()
+      ..pendingToday = Completer<List<MarkingSpotMapItem>>();
+    await _open(tester, repository);
+    await tester.tap(find.text('다른 강아지'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    repository.pendingToday!.complete([]);
+    await tester.pumpAndSettle();
+    expect(find.text('다른 강아지 마킹 스팟 2곳'), findsOneWidget);
+    expect(find.text('스팟 13'), findsOneWidget);
+  });
+
+  test('지도 API에 화면 범위와 필터를 보내고 두 종류 마릿수를 파싱한다', () async {
+    final dio = Dio();
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          expect(request.path, '/api/walks/marking-spots/map');
+          expect(request.queryParameters, {
+            'south': 37.2,
+            'west': 126.9,
+            'north': 37.21,
+            'east': 126.91,
+            'days': 3,
+            'scope': 'OTHERS',
+          });
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              data: [
+                {
+                  'id': 1,
+                  'lat': 37.2,
+                  'lng': 126.9,
+                  'familyDogCount': 1,
+                  'otherDogCount': 3,
+                },
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    final result = await WalkRepository(dio).getMapMarkingSpots(
+      south: 37.2,
+      west: 126.9,
+      north: 37.21,
+      east: 126.91,
+      days: 3,
+      scope: MarkingSpotMapScope.others,
+    );
+    expect(result.single.familyDogCount, 1);
+    expect(result.single.otherDogCount, 3);
+  });
+  testWidgets('흔적 지도를 다시 열면 기록을 새로 읽고 필터를 유지한다', (tester) async {
+    final active = ValueNotifier(false);
+    addTearDown(active.dispose);
+    final repository = _Repository();
+    await _open(tester, repository, active: active);
+    expect(repository.daysRequested, isEmpty);
+    active.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(repository.daysRequested, [1]);
+    await tester.tap(find.text('최근 3일'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    active.value = false;
+    await tester.pump();
+    active.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(repository.daysRequested, [1, 3, 3]);
+    expect(tester.takeException(), isNull);
+  });
   test(
     'family routes follow the selected period, including yesterday without a walk today',
     () async {
@@ -226,7 +359,7 @@ void main() {
       expect(find.text('A강아지'), findsNothing);
       expect(find.text('B강아지'), findsNothing);
       expect(find.text('우리 가족 1마리 · 다른 강아지 1마리'), findsNothing);
-      expect(find.text('우리 강아지 마킹 스팟 · 발바닥'), findsOneWidget);
+      expect(find.text(' 우리 강아지  '), findsOneWidget);
       expect(repository.routeRequests, 0);
       expect(repository.daysRequested, [1]);
       await tester.tap(find.text('스팟 11'));
@@ -247,7 +380,7 @@ void main() {
       await tester.tap(find.text('최근 3일'));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
-      expect(find.textContaining('최근 3일 우리 강아지가 마킹한 장소예요'), findsOneWidget);
+      expect(find.textContaining('최근 3일 현재 지도 안의 장소'), findsOneWidget);
       repository.pendingToday!.complete([]);
       await tester.pumpAndSettle();
       expect(find.text('우리 강아지 마킹 스팟 2곳'), findsOneWidget);

@@ -58,19 +58,38 @@ public class MarkingSpotService {
 
     public List<MarkingSpotMapResponse> getNearbyMapSpots(Long userId, double lat, double lng, int days) {
         RequestLimits.validateLatLng(lat, lng);
+        return mapResponses(spotRepository.findNearbyMapSpots(userId, lat, lng, mapSince(days)));
+    }
+
+    public List<MarkingSpotMapResponse> getMapSpots(Long userId, double south, double west,
+            double north, double east, int days,
+            MarkingSpotMapScope scope) {
+        RequestLimits.validateLatLng(south, west);
+        RequestLimits.validateLatLng(north, east);
+        if (south >= north || west >= east || north - south > .5 || east - west > .5 || scope == null) {
+            throw BusinessException.badRequest("지도를 확대하면 마킹 스팟을 볼 수 있어요");
+        }
+        return mapResponses(spotRepository.findMapSpots(userId, south, west, north, east, mapSince(days), scope.name()));
+    }
+
+    private java.time.OffsetDateTime mapSince(int days) {
         if (days != 1 && days != 3) {
             throw BusinessException.badRequest("조회 기간은 오늘 또는 최근 3일이어야 합니다");
         }
         var now = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
-        var since = days == 1 ? now.toLocalDate().atStartOfDay(now.getZone()).toOffsetDateTime()
+        return days == 1 ? now.toLocalDate().atStartOfDay(now.getZone()).toOffsetDateTime()
                 : now.minusDays(3).toOffsetDateTime();
+    }
+
+    private List<MarkingSpotMapResponse> mapResponses(List<MarkingSpotRepository.MapSpot> spots) {
         Map<String, Optional<LocalDateTime>> rainByGrid = new HashMap<>();
-        return spotRepository.findNearbyMapSpots(userId, lat, lng, since).stream().map(spot -> {
+        return spots.stream().map(spot -> {
             int[] grid = com.doggy.backend.global.weather.KmaGridConverter.toGrid(spot.getLat(), spot.getLng());
             var rain = rainByGrid.computeIfAbsent(grid[0] + ":" + grid[1],
                     key -> Optional.ofNullable(rainObservationService.lastRain(spot.getLat(), spot.getLng())));
             return new MarkingSpotMapResponse(spot.getId(), spot.getLat(), spot.getLng(),
-                    spot.getFamilyDogCount(), spot.getLastVisitedAt(), rain.orElse(null));
+                    spot.getFamilyDogCount(), spot.getLastVisitedAt(), rain.orElse(null),
+                    spot.getOtherDogCount() == null ? 0 : spot.getOtherDogCount());
         }).toList();
     }
 

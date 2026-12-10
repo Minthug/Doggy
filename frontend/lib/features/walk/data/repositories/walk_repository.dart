@@ -143,6 +143,32 @@ class WalkRepository {
     return (response.data as List).map((e) => WalkSession.fromJson(e)).toList();
   }
 
+  Future<List<MarkingSpotMapItem>> getMapMarkingSpots({
+    required double south,
+    required double west,
+    required double north,
+    required double east,
+    required int days,
+    required MarkingSpotMapScope scope,
+  }) async {
+    final response = await _dio.get(
+      '/api/walks/marking-spots/map',
+      queryParameters: {
+        'south': south,
+        'west': west,
+        'north': north,
+        'east': east,
+        'days': days,
+        'scope': scope.name.toUpperCase(),
+      },
+    );
+    return (response.data as List)
+        .map(
+          (item) => MarkingSpotMapItem.fromJson(item as Map<String, dynamic>),
+        )
+        .toList();
+  }
+
   Future<TodayWalkStats> getTodayStats() async {
     final response = await _dio.get('/api/walks/stats/today');
     return TodayWalkStats.fromJson(response.data as Map<String, dynamic>);

@@ -232,11 +232,26 @@ class MarkingSpot {
   }
 }
 
+enum MarkingSpotMapScope {
+  family('우리 강아지'),
+  others('다른 강아지'),
+  all('전체');
+
+  final String label;
+  const MarkingSpotMapScope(this.label);
+  bool includes(MarkingSpotMapItem spot) => switch (this) {
+    family => spot.familyDogCount > 0,
+    others => spot.otherDogCount > 0,
+    all => spot.familyDogCount + spot.otherDogCount > 0,
+  };
+}
+
 class MarkingSpotMapItem {
   final int id;
   final double lat;
   final double lng;
   final int familyDogCount;
+  final int otherDogCount;
   final String? lastVisitedAt;
   final String? lastRainAt;
 
@@ -245,6 +260,7 @@ class MarkingSpotMapItem {
     required this.lat,
     required this.lng,
     required this.familyDogCount,
+    this.otherDogCount = 0,
     this.lastVisitedAt,
     this.lastRainAt,
   });
@@ -255,6 +271,7 @@ class MarkingSpotMapItem {
         lat: (json['lat'] as num).toDouble(),
         lng: (json['lng'] as num).toDouble(),
         familyDogCount: (json['familyDogCount'] as num).toInt(),
+        otherDogCount: (json['otherDogCount'] as num?)?.toInt() ?? 0,
         lastVisitedAt: json['lastVisitedAt'] as String?,
         lastRainAt: json['lastRainAt'] as String?,
       );

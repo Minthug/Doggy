@@ -12,6 +12,7 @@ import '../../../walk/data/models/walk_model.dart';
 import '../../../walk/domain/providers/walk_provider.dart';
 import '../../domain/providers/home_provider.dart';
 import '../../../walk/presentation/screens/walk_history_screen.dart';
+import '../../../walk/presentation/widgets/walk_meet_dog_tile.dart';
 import 'main_screen.dart';
 
 class HomeTab extends ConsumerStatefulWidget {
@@ -94,7 +95,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final profileAsync = ref.watch(userProfileProvider);
+    final dogs = ref.watch(myDogsProvider).valueOrNull ?? <Dog>[];
     final isHousehold = ref.watch(myHouseholdProvider).valueOrNull != null;
     final dogCalories = _loadSecondary
         ? ref.watch(todayDogCaloriesProvider).valueOrNull ?? <int, int>{}
@@ -122,11 +123,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
           padding: const EdgeInsets.all(16),
           children: [
             // 인사말
-            profileAsync.when(
-              data: (p) => _GreetingCard(nickname: p.nickname),
-              loading: () => const _GreetingCard(nickname: '...'),
-              error: (e, _) => const _GreetingCard(nickname: '사용자'),
-            ),
+            _GreetingCard(dogNames: dogs.map((dog) => dog.name).join(', ')),
             const SizedBox(height: 16),
 
             // 반려견 카드
@@ -241,13 +238,11 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
 
 // 인사말 카드
 class _GreetingCard extends StatelessWidget {
-  final String nickname;
-  const _GreetingCard({required this.nickname});
+  final String dogNames;
+  const _GreetingCard({required this.dogNames});
 
   @override
   Widget build(BuildContext context) {
-    const greeting = '오늘도 함께 걸어볼까요';
-
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -258,7 +253,7 @@ class _GreetingCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '$greeting, $nickname님!',
+            dogNames.isEmpty ? '오늘도 함께 걸어볼까요?' : '$dogNames의 산책을 준비해요!',
             style: const TextStyle(
               color: Colors.white,
               fontSize: 20,
@@ -1056,52 +1051,14 @@ class _TodayMeetsCard extends StatelessWidget {
               ),
             )
           else
-            ...meets.map((meet) => _MeetItem(meet: meet)),
-        ],
-      ),
-    );
-  }
-}
-
-class _MeetItem extends StatelessWidget {
-  final WalkMeet meet;
-  const _MeetItem({required this.meet});
-
-  @override
-  Widget build(BuildContext context) {
-    final dogNames = meet.dogs.map((d) => d.name).join(', ');
-    final hasWarnings = meet.dogs.any((d) => d.warnings.isNotEmpty);
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          _dogIcon(size: 40, profileImage: meet.user.profileImage),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  meet.user.nickname,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
-                ),
-                Text(
-                  dogNames.isEmpty ? '강아지 정보 없음' : dogNames,
-                  style: const TextStyle(color: Colors.grey, fontSize: 13),
-                ),
-              ],
-            ),
-          ),
-          if (hasWarnings)
-            const Icon(
-              Icons.warning_amber_rounded,
-              color: Colors.orange,
-              size: 18,
-            ),
+            for (final meet in meets)
+              if (meet.dogs.isEmpty)
+                const Text(
+                  '등록된 강아지 정보가 없어요',
+                  style: TextStyle(color: Colors.grey),
+                )
+              else
+                for (final dog in meet.dogs) WalkMeetDogTile(dog: dog),
         ],
       ),
     );

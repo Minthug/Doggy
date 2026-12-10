@@ -102,6 +102,27 @@ class MarkingFeedbackDatabaseTest {
         assertThat(ownYesterday.lastVisitedAt().toLocalDate()).isEqualTo(now.minusDays(1).toLocalDate());
         assertThat(service.getNearbyMapSpots(other.getId(), lat, 110, 1))
                 .extracting(value -> value.id()).containsExactly(shared.getId(), yesterday.getId(), old.getId(), otherOnly.getId());
+
+        var ours = service.getMapSpots(member.getId(), lat-.001, 109.999, lat+.004, 110.001, 1,
+                com.doggy.backend.domain.walk.dto.MarkingSpotMapScope.FAMILY);
+        assertThat(ours).extracting(value -> value.id()).containsExactly(shared.getId());
+        assertThat(ours.getFirst().familyDogCount()).isEqualTo(1);
+        assertThat(ours.getFirst().otherDogCount()).isEqualTo(1);
+        var others = service.getMapSpots(member.getId(), lat-.001, 109.999, lat+.004, 110.001, 1,
+                com.doggy.backend.domain.walk.dto.MarkingSpotMapScope.OTHERS);
+        assertThat(others).extracting(value -> value.id()).containsExactly(
+                shared.getId(), yesterday.getId(), old.getId(), otherOnly.getId());
+        assertThat(others.getLast().familyDogCount()).isZero();
+        assertThat(others.getLast().otherDogCount()).isEqualTo(1);
+        var all = service.getMapSpots(member.getId(), lat-.001, 109.999, lat+.004, 110.001, 3,
+                com.doggy.backend.domain.walk.dto.MarkingSpotMapScope.ALL);
+        assertThat(all).hasSize(4);
+        assertThat(all.get(1).familyDogCount()).isEqualTo(1);
+        assertThat(all.get(2).familyDogCount()).isZero();
+        var noOwnDog = service.getMapSpots(viewer.getId(), lat-.001, 109.999, lat+.004, 110.001, 1,
+                com.doggy.backend.domain.walk.dto.MarkingSpotMapScope.OTHERS);
+        assertThat(noOwnDog.getFirst().familyDogCount()).isZero();
+        assertThat(noOwnDog.getFirst().otherDogCount()).isEqualTo(2);
     }
 
     @DynamicPropertySource

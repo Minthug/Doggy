@@ -47,20 +47,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _loginWithSocial(String provider) async {
-    final baseUrl = validatedApiBaseUrl();
     try {
+      final baseUrl = validatedApiBaseUrl();
       final challenge = await OAuthLoginAttempt.begin();
       final url = Uri.parse(
         '$baseUrl/oauth2/authorization/$provider',
       ).replace(queryParameters: {'app_challenge': challenge});
-      if (!await canLaunchUrl(url) ||
-          !await launchUrl(url, mode: LaunchMode.externalApplication)) {
-        await OAuthLoginAttempt.clear();
-        debugPrint('[OAuth] 로그인 페이지 열기 실패');
+      if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+        throw StateError('Social login browser could not be opened');
       }
-    } catch (e) {
+    } catch (_) {
       await OAuthLoginAttempt.clear();
-      debugPrint('[OAuth] 로그인 페이지 열기 실패: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('로그인 페이지를 열지 못했어요. 브라우저를 확인하고 다시 시도해주세요.'),
+        ),
+      );
     }
   }
 

@@ -6,7 +6,8 @@ import '../../../walk/presentation/screens/dog_trace_map_screen.dart';
 import '../../../walk/presentation/screens/walk_screen.dart';
 
 class WalkPlaceTab extends ConsumerStatefulWidget {
-  const WalkPlaceTab({super.key});
+  final bool active;
+  const WalkPlaceTab({super.key, this.active = true});
 
   @override
   ConsumerState<WalkPlaceTab> createState() => _WalkPlaceTabState();
@@ -30,7 +31,10 @@ class _WalkPlaceTabState extends ConsumerState<WalkPlaceTab> {
             index: _index,
             children: [
               const WalkScreen(),
-              DogTraceMapScreen(key: ValueKey(householdChange)),
+              DogTraceMapScreen(
+                key: ValueKey(householdChange),
+                active: widget.active && _index == 1,
+              ),
             ],
           ),
           Positioned(
