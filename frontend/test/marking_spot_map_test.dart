@@ -285,6 +285,34 @@ void main() {
     expect(repository.daysRequested, [1, 3, 3]);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('탭을 벗어나면 예약된 조회를 취소한다', (tester) async {
+    final active = ValueNotifier(false);
+    addTearDown(active.dispose);
+    final repository = _Repository();
+    await _open(tester, repository, active: active);
+    active.value = true;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    active.value = false;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(repository.daysRequested, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('숨겨진 지도에는 진행 중이던 조회 결과를 반영하지 않는다', (tester) async {
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    final repository = _Repository()
+      ..pendingToday = Completer<List<MarkingSpotMapItem>>();
+    await _open(tester, repository, active: active);
+    active.value = false;
+    await tester.pump();
+    repository.pendingToday!.complete(_spots);
+    await tester.pumpAndSettle();
+    expect(find.text('스팟 11'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   test(
     'family routes follow the selected period, including yesterday without a walk today',
     () async {

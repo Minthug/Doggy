@@ -51,7 +51,11 @@ class _DogTraceMapScreenState extends ConsumerState<DogTraceMapScreen> {
   @override
   void didUpdateWidget(covariant DogTraceMapScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active != oldWidget.active) _drawRequest++;
+    if (widget.active != oldWidget.active) {
+      _loadTimer?.cancel();
+      _loadRequest++;
+      _drawRequest++;
+    }
     if (widget.active && !oldWidget.active) {
       _focusPending = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -79,6 +83,7 @@ class _DogTraceMapScreenState extends ConsumerState<DogTraceMapScreen> {
   }
 
   Future<void> _loadSpots() async {
+    if (!mounted || !widget.active) return;
     final request = ++_loadRequest;
     setState(() {
       _loading = true;
