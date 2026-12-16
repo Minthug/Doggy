@@ -21,6 +21,7 @@ public class WalkMilestoneService {
     @Transactional
     public List<WalkMilestoneResponse> check(Long userId) {
         // 개인의 실제 완료 기록 전체를 사용한다. 가족 기록·정지 상태·움직이지 않은 기록은 제외한다.
+        // 종료 시각은 JDBC 세션의 LocalDateTime 기준으로 보존한다. 고정 시간대를 다시 적용하지 않는다.
         jdbc.update("""
                 WITH completed AS (
                     SELECT ended_at,
@@ -33,7 +34,7 @@ public class WalkMilestoneService {
                     VALUES ('FIRST_WALK', 1, 0), ('WALKS_10', 10, 0), ('DISTANCE_10KM', 0, 10000)
                 )
                 INSERT INTO walk_milestone_medals(user_id, code, earned_at)
-                SELECT ?, goals.code, MIN(completed.ended_at) AT TIME ZONE 'Asia/Seoul'
+                SELECT ?, goals.code, CAST(MIN(completed.ended_at) AS TIMESTAMP)
                 FROM completed CROSS JOIN goals
                 WHERE completed.walk_number >= goals.walks AND completed.meters >= goals.distance
                 GROUP BY goals.code
