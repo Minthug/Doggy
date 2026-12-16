@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../../auth/domain/providers/auth_provider.dart';
 import '../../../dog/data/models/dog_model.dart';
 import '../../../dog/domain/providers/dog_provider.dart';
@@ -12,6 +11,7 @@ import '../../../walk/data/models/walk_model.dart';
 import '../../../walk/domain/providers/walk_provider.dart';
 import '../../domain/providers/home_provider.dart';
 import '../../../walk/presentation/screens/walk_history_screen.dart';
+import '../../../walk/presentation/screens/today_meets_screen.dart';
 import '../../../walk/presentation/widgets/walk_meet_dog_tile.dart';
 import 'main_screen.dart';
 
@@ -201,23 +201,17 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                   final meetsAsync = ref.watch(todayMeetsProvider);
                   return meetsAsync.when(
                     data: (result) => _TodayMeetsCard(
-                      meets: result.meets,
-                      failedSessionCount: result.failedSessionCount,
+                      result: result,
                       onRetry: () => ref.invalidate(todayMeetsProvider),
                     ),
                     loading: () => const SizedBox.shrink(),
                     error: (error, stackTrace) => _TodayMeetsCard(
-                      meets: const [],
-                      failedSessionCount: 1,
+                      result: const TodayWalkMeets(failedSessionCount: 1),
                       onRetry: () => ref.invalidate(todayMeetsProvider),
                     ),
                   );
                 },
               ),
-            const SizedBox(height: 16),
-
-            // 쇼핑 카테고리 숏컷
-            const _ShoppingShortcutsCard(),
             const SizedBox(height: 16),
 
             // 산책 시작 버튼
@@ -647,13 +641,16 @@ class _WalkIndexCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: [
               const Text(
                 '오늘의 산책 지수',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
-              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -891,102 +888,6 @@ Widget _dogIcon({double size = 56, String? profileImage}) {
   return child;
 }
 
-// 쇼핑 카테고리 숏컷 카드
-class _ShoppingShortcutsCard extends StatelessWidget {
-  const _ShoppingShortcutsCard();
-
-  static const _categories = [
-    (emoji: '🍖', label: '사료', query: '강아지 사료'),
-    (emoji: '🦴', label: '간식', query: '강아지 간식'),
-    (emoji: '✂️', label: '미용', query: '강아지 미용 용품'),
-    (emoji: '🎾', label: '장난감', query: '강아지 장난감'),
-    (emoji: '👕', label: '의류', query: '강아지 옷'),
-    (emoji: '💊', label: '건강', query: '강아지 영양제'),
-  ];
-
-  Future<void> _open(String query) async {
-    final encoded = Uri.encodeComponent(query);
-    final uri = Uri.parse(
-      'https://search.shopping.naver.com/search/all?query=$encoded',
-    );
-    if (await canLaunchUrl(uri)) {
-      launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return _card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Text(
-                '반려견 쇼핑',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              ),
-              SizedBox(width: 6),
-              Text('네이버쇼핑', style: TextStyle(fontSize: 11, color: Colors.grey)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: _categories
-                .map(
-                  (c) => _CategoryItem(
-                    emoji: c.emoji,
-                    label: c.label,
-                    onTap: () => _open(c.query),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CategoryItem extends StatelessWidget {
-  final String emoji;
-  final String label;
-  final VoidCallback onTap;
-  const _CategoryItem({
-    required this.emoji,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F8E9),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Center(
-              child: Text(emoji, style: const TextStyle(fontSize: 22)),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, color: Colors.black87),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _StatItem extends StatelessWidget {
   final String label;
   final String value;
@@ -1013,17 +914,13 @@ class _StatItem extends StatelessWidget {
 
 // 오늘 만난 강아지들 카드
 class _TodayMeetsCard extends StatelessWidget {
-  final List<WalkMeet> meets;
-  final int failedSessionCount;
+  final TodayWalkMeets result;
   final VoidCallback onRetry;
-  const _TodayMeetsCard({
-    required this.meets,
-    required this.failedSessionCount,
-    required this.onRetry,
-  });
+  const _TodayMeetsCard({required this.result, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
+    final dogs = result.dogs;
     return _card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1033,14 +930,14 @@ class _TodayMeetsCard extends StatelessWidget {
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
           const SizedBox(height: 12),
-          if (failedSessionCount > 0) ...[
+          if (result.failedSessionCount > 0) ...[
             Text(
-              meets.isEmpty ? '만남 기록을 불러오지 못했어요.' : '일부 산책의 만남 기록을 불러오지 못했어요.',
+              dogs.isEmpty ? '만남 기록을 불러오지 못했어요.' : '일부 산책의 만남 기록을 불러오지 못했어요.',
               style: const TextStyle(color: Colors.grey, fontSize: 13),
             ),
             TextButton(onPressed: onRetry, child: const Text('다시 불러오기')),
           ],
-          if (meets.isEmpty && failedSessionCount == 0)
+          if (result.meets.isEmpty && result.failedSessionCount == 0)
             const Center(
               child: Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
@@ -1050,15 +947,24 @@ class _TodayMeetsCard extends StatelessWidget {
                 ),
               ),
             )
+          else if (dogs.isEmpty && result.meets.isNotEmpty)
+            const Text('등록된 강아지 정보가 없어요', style: TextStyle(color: Colors.grey))
           else
-            for (final meet in meets)
-              if (meet.dogs.isEmpty)
-                const Text(
-                  '등록된 강아지 정보가 없어요',
-                  style: TextStyle(color: Colors.grey),
-                )
-              else
-                for (final dog in meet.dogs) WalkMeetDogTile(dog: dog),
+            for (final dog in dogs.take(5)) WalkMeetDogTile(dog: dog),
+          if (dogs.length > 5) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const TodayMeetsScreen()),
+                ),
+                icon: const Icon(Icons.chevron_right),
+                label: Text('전체 보기 (${dogs.length}마리)'),
+              ),
+            ),
+          ],
         ],
       ),
     );

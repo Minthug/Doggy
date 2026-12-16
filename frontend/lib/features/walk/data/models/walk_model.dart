@@ -445,6 +445,25 @@ class TodayWalkMeets {
   final List<WalkMeet> meets;
   final int failedSessionCount;
   const TodayWalkMeets({this.meets = const [], this.failedSessionCount = 0});
+
+  List<WalkMeetDog> get dogs {
+    final recent = meets.indexed.toList()
+      ..sort((a, b) {
+        final aTime =
+            DateTime.tryParse(a.$2.metAt)?.millisecondsSinceEpoch ?? 0;
+        final bTime =
+            DateTime.tryParse(b.$2.metAt)?.millisecondsSinceEpoch ?? 0;
+        final order = bTime.compareTo(aTime);
+        return order == 0 ? a.$1.compareTo(b.$1) : order;
+      });
+    final unique = <int, WalkMeetDog>{};
+    for (final (_, meet) in recent) {
+      for (final dog in meet.dogs) {
+        unique.putIfAbsent(dog.id, () => dog);
+      }
+    }
+    return unique.values.toList(growable: false);
+  }
 }
 
 class WalkMeet {

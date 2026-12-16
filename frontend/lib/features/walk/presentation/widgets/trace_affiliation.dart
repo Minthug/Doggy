@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 const familyTraceColor = Color(0xFF388E3C);
 const otherTraceColor = Color(0xFF1976D2);
-const otherMarkingColor = Color(0xFFEF8C2F);
+const otherMarkingColor = otherTraceColor;
 
 class TraceAffiliationBadge extends StatelessWidget {
   final bool isFamily;

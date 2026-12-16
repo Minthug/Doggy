@@ -20,7 +20,9 @@ import 'features/household/domain/providers/household_provider.dart';
 import 'features/auth/data/oauth_login_attempt.dart';
 import 'features/home/domain/providers/home_provider.dart';
 
-void main() async {
+void main() => startDoggy();
+
+Future<void> startDoggy({List<Override> overrides = const []}) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     await Firebase.initializeApp(
@@ -31,7 +33,7 @@ void main() async {
   }
   // initNaverMap은 네트워크 검증을 하므로 runApp을 막지 않게 비동기로 실행
   initNaverMap().catchError((e) => debugPrint('[NaverMap init error] $e'));
-  runApp(const ProviderScope(child: DoggyApp()));
+  runApp(ProviderScope(overrides: overrides, child: const DoggyApp()));
 }
 
 class DoggyApp extends StatefulWidget {

@@ -65,6 +65,8 @@ class WalkServiceTest {
     @Mock MarkingSpotService markingSpotService;
     @Mock WalkTracePathService walkTracePathService;
     @Mock JdbcTemplate jdbcTemplate;
+    @Mock MonthlyWalkMedalService monthlyMedals;
+    @Mock WalkMilestoneService milestones;
 
     @InjectMocks WalkService walkService;
 

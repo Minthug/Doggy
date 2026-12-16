@@ -5,7 +5,6 @@ import com.doggy.backend.domain.dog.repository.DogRepository;
 import com.doggy.backend.domain.household.dto.HouseholdIdCache;
 import com.doggy.backend.domain.household.service.HouseholdService;
 import com.doggy.backend.domain.user.entity.User;
-import com.doggy.backend.domain.user.repository.PushSettingRepository;
 import com.doggy.backend.domain.user.repository.UserRepository;
 import com.doggy.backend.domain.walk.dto.*;
 import com.doggy.backend.domain.walk.entity.WalkRouteBookmark;
@@ -18,7 +17,6 @@ import com.doggy.backend.domain.walk.repository.WalkRouteLikeRepository;
 import com.doggy.backend.domain.walk.repository.WalkSessionRepository;
 import com.doggy.backend.global.common.RequestLimits;
 import com.doggy.backend.global.exception.BusinessException;
-import com.doggy.backend.global.fcm.FcmService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -26,7 +24,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -59,8 +56,8 @@ public class WalkService {
     private final UserRepository userRepository;
     private final DogRepository dogRepository;
     private final HouseholdService householdService;
-    private final PushSettingRepository pushSettingRepository;
-    private final FcmService fcmService;
+    private final MonthlyWalkMedalService monthlyMedals;
+    private final WalkMilestoneService milestones;
     private final WalkPingService walkPingService;
     private final MarkingSpotService markingSpotService;
     private final WalkTracePathService walkTracePathService;
@@ -147,14 +144,12 @@ public class WalkService {
                 : request.endedAt();
         int durationSeconds = session.calculateActiveDurationSeconds(endedAt);
 
-        LocalDateTime now = endedAt;
-        int prevMonthlyMeters = walkSessionRepository.sumDistanceByUserAndMonth(
-                userId, now.getYear(), now.getMonthValue());
-
         session.complete(endedAt, distanceMeters, durationSeconds);
         walkPingService.removeLocation(sessionId);
 
-        sendGoalAchievedNotificationIfNeeded(userId, session.getDogs(), prevMonthlyMeters, prevMonthlyMeters + distanceMeters);
+        walkSessionRepository.flush();
+        milestones.check(userId);
+        monthlyMedals.awardForWalk(userId, session.getHouseholdId(), YearMonth.from(session.getStartedAt()));
 
         // GeoJSON 생성 후 세션에 저장 (트랜잭션 내 — 방금 INSERT한 points 바로 읽음)
         try {
@@ -186,67 +181,6 @@ public class WalkService {
         return markingSpotService.detectCandidates(points).stream()
                 .filter(candidate -> !manualKeys.contains(candidate.candidateKey()))
                 .toList();
-    }
-
-    private void sendGoalAchievedNotificationIfNeeded(Long userId, List<Dog> sessionDogs, int prevMeters, int newMeters) {
-        try {
-            List<Dog> dogs = sessionDogs.isEmpty()
-                    ? dogRepository.findAllByUserId(userId)
-                    : sessionDogs;
-            if (dogs.isEmpty()) return;
-
-            Dog representativeDog = dogs.get(0);
-            int targetMeters = getMonthlyTargetMeters(representativeDog);
-
-            // 이전엔 미달, 지금은 달성 → 딱 한 번만 전송
-            if (prevMeters >= targetMeters || newMeters < targetMeters) return;
-
-            pushSettingRepository.findByUserId(userId).ifPresent(setting -> {
-                if (!setting.isWalkReminderEnabled()) return;
-
-                String fcmToken = setting.getUser().getFcmToken();
-                if (fcmToken == null || fcmToken.isBlank()) return;
-
-                String dogName = representativeDog.getName();
-                fcmService.sendToToken(
-                        fcmToken,
-                        "🎉 월간 산책 목표 달성!",
-                        dogName + "의 꾸준한 산책으로 " + dogName + "이(가) 기뻐해요!",
-                        FcmService.Channel.ACHIEVEMENT
-                );
-                log.info("월간 산책 목표 달성 알림 전송: userId={}, dog={}, {}m 달성",
-                        userId, dogName, newMeters);
-            });
-        } catch (Exception e) {
-            log.warn("달성 알림 전송 중 오류: {}", e.getMessage());
-        }
-    }
-
-    /**
-     * 견종/체중 기준 월간 최소 권장 산책 거리 (미터)
-     * 일일 최소 권장 × 30일
-     */
-    private int getMonthlyTargetMeters(Dog dog) {
-        String breed = dog.getBreed() != null ? dog.getBreed() : "";
-
-        // 고에너지 견종: 8km/일 × 30 = 240km
-        if (breed.contains("보더콜리") || breed.contains("도베르만") ||
-                breed.contains("달마시안") || breed.contains("비즐라") || breed.contains("와이마라너")) {
-            return 240_000;
-        }
-        // 단두종 (호흡기 약함): 1km/일 × 30 = 30km
-        if (breed.contains("프렌치") || breed.contains("불도그") ||
-                breed.contains("퍼그") || breed.contains("시추") || breed.contains("페키니즈")) {
-            return 30_000;
-        }
-
-        // 체중 기반 폴백
-        BigDecimal weight = dog.getWeightKg();
-        double kg = weight != null ? weight.doubleValue() : 10.0;
-
-        if (kg <= 10) return 45_000;   // 소형견: 1.5km/일 × 30
-        if (kg <= 25) return 90_000;   // 중형견: 3km/일 × 30
-        return 150_000;                // 대형견: 5km/일 × 30
     }
 
     @Transactional(readOnly = false)

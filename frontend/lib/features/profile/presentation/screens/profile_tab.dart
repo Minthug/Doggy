@@ -16,6 +16,7 @@ import 'profile_settings_screen.dart';
 import '../../../home/presentation/screens/neighborhood_setup_screen.dart';
 import '../../../home/data/models/user_profile_model.dart';
 import '../../../walk/presentation/widgets/dog_face_icon.dart';
+import '../../../walk/presentation/screens/monthly_medals_screen.dart';
 
 // base64 또는 URL 이미지를 ImageProvider로 변환
 ImageProvider? _dogImageProvider(String? profileImage) {
@@ -131,6 +132,30 @@ class ProfileTab extends ConsumerWidget {
               error: (_, _) => const SizedBox.shrink(),
             ),
 
+            const SizedBox(height: 12),
+
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Card(
+                color: Colors.white,
+                elevation: 0,
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.workspace_premium_outlined,
+                    color: Color(0xFF9B6B1C),
+                  ),
+                  title: const Text('산책 메달함'),
+                  subtitle: const Text('반려견과 함께 채운 한 달의 기록'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const MonthlyMedalsScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(height: 12),
 
             // 가족 관리

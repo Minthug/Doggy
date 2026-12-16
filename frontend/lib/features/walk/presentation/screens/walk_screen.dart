@@ -7,6 +7,10 @@ import '../../data/models/walk_model.dart';
 import '../../domain/breed_walk_guide.dart';
 import '../../domain/providers/walk_active_provider.dart';
 import '../../domain/providers/walk_provider.dart';
+import '../../domain/providers/monthly_medal_provider.dart';
+import '../widgets/monthly_walk_medal.dart';
+import '../widgets/walk_milestones_section.dart';
+import 'monthly_medals_screen.dart';
 import 'walk_detail_screen.dart';
 import 'walk_history_screen.dart';
 import 'marking_feedback_sheet.dart';
@@ -243,6 +247,10 @@ class _WalkScreenState extends ConsumerState<WalkScreen> {
     );
 
     if (confirm == true) {
+      final previousMedal = ref
+          .read(monthlyMedalProgressProvider)
+          .valueOrNull
+          ?.medal;
       final notifier = ref.read(walkActiveProvider.notifier);
       final walkState = ref.read(walkActiveProvider);
       WalkDetail? completedDetail;
@@ -346,8 +354,54 @@ class _WalkScreenState extends ConsumerState<WalkScreen> {
       ref.invalidate(walkHistoryProvider);
       ref.invalidate(todayWalkStatsProvider);
       ref.invalidate(monthlyWalkStatsProvider);
+      ref.invalidate(monthlyMedalProgressProvider);
+      ref.invalidate(monthlyMedalsProvider);
+      ref.invalidate(walkMilestonesProvider);
       ref.invalidate(todayMeetsProvider);
       ref.invalidate(todayDogCaloriesProvider);
+      try {
+        final milestones = await ref.read(walkMilestonesProvider.future);
+        final endedAt = DateTime.tryParse(completedDetail?.endedAt ?? '');
+        for (final medal in milestones) {
+          if (context.mounted &&
+              endedAt != null &&
+              medal.earnedAt?.isAtSameMomentAs(endedAt) == true) {
+            final openMedals = await showWalkMilestone(
+              context,
+              medal,
+              showCollectionAction: true,
+            );
+            if (openMedals == true && context.mounted) {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MonthlyMedalsScreen()),
+              );
+            }
+          }
+        }
+      } catch (_) {
+        // 산책 저장은 완료됐으므로 시작 메달은 메달함에서 다시 확인할 수 있다.
+      }
+      try {
+        final progress = await ref.read(monthlyMedalProgressProvider.future);
+        final medal = progress.medal;
+        if (previousMedal == null &&
+            medal != null &&
+            context.mounted &&
+            medal.earnedAt.isAfter(
+              DateTime.now().subtract(const Duration(minutes: 5)),
+            )) {
+          final openMedals = await showMonthlyWalkMedal(context, medal);
+          if (openMedals == true && context.mounted) {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const MonthlyMedalsScreen()),
+            );
+          }
+        }
+      } catch (_) {
+        // 산책 저장이 끝났으므로 메달 조회 실패는 메달함에서 다시 확인할 수 있다.
+      }
       if (openHistory && context.mounted) {
         Navigator.push(
           context,

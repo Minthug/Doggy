@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/api/api_client.dart';
 import '../models/walk_model.dart';
+import '../models/monthly_walk_medal.dart';
+import '../models/walk_milestone.dart';
 
 String _formatDateTime(DateTime dt) {
   final local = dt.toLocal();
@@ -21,6 +23,25 @@ class WalkRepository {
   final Dio _dio;
 
   WalkRepository(this._dio);
+
+  Future<List<WalkMilestone>> checkWalkMilestones() async {
+    final response = await _dio.post('/api/walks/medals/milestones/check');
+    return (response.data as List)
+        .map((item) => WalkMilestone.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<MonthlyMedalProgress> checkMonthlyMedal() async {
+    final response = await _dio.post('/api/walks/medals/check');
+    return MonthlyMedalProgress.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<List<MonthlyWalkMedal>> getMonthlyMedals() async {
+    final response = await _dio.get('/api/walks/medals');
+    return (response.data as List)
+        .map((item) => MonthlyWalkMedal.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
 
   Future<WalkSession> start({List<int> dogIds = const []}) async {
     final response = await _dio.post(

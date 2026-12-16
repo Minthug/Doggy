@@ -4,6 +4,8 @@ import '../../../dog/domain/providers/dog_provider.dart';
 import '../../data/models/walk_model.dart';
 import '../../domain/breed_walk_guide.dart';
 import '../../domain/providers/walk_provider.dart';
+import '../../domain/providers/monthly_medal_provider.dart';
+import '../widgets/monthly_medal_card.dart';
 import 'public_routes_screen.dart';
 import 'walk_detail_screen.dart';
 
@@ -43,6 +45,8 @@ class WalkHistoryScreen extends ConsumerWidget {
           return RefreshIndicator(
             onRefresh: () {
               ref.invalidate(monthlyWalkStatsProvider);
+              ref.invalidate(monthlyMedalProgressProvider);
+              ref.invalidate(monthlyMedalsProvider);
               return ref.refresh(walkHistoryProvider.future);
             },
             child: ListView(
@@ -50,6 +54,8 @@ class WalkHistoryScreen extends ConsumerWidget {
               children: [
                 // 월간 통계 카드
                 const _MonthlyStatsCard(),
+                const SizedBox(height: 16),
+                const MonthlyMedalCard(),
                 const SizedBox(height: 16),
                 const _RetentionGuideCard(),
                 const SizedBox(height: 20),
@@ -205,10 +211,13 @@ class _MonthlyStatsCard extends ConsumerWidget {
       weightKg: firstDog?.weightKg,
     );
 
-    final monthTargetMinKm = guide.minDistanceKm * daysInMonth;
-    final monthTargetMaxKm = guide.maxDistanceKm * daysInMonth;
-    final progress = (totalKm / monthTargetMaxKm).clamp(0.0, 1.0);
-    final achieved = totalKm >= monthTargetMinKm;
+    final medalProgress = ref.watch(monthlyMedalProgressProvider).valueOrNull;
+    final monthTargetMinKm = medalProgress?.hasGoal == true
+        ? medalProgress!.targetMeters / 1000
+        : guide.minDistanceKm * daysInMonth;
+    final goalKm = (medalProgress?.distanceMeters ?? totalMeters) / 1000;
+    final progress = (goalKm / monthTargetMinKm).clamp(0.0, 1.0);
+    final achieved = medalProgress?.medal != null || goalKm >= monthTargetMinKm;
 
     return Container(
       decoration: BoxDecoration(
@@ -307,7 +316,7 @@ class _MonthlyStatsCard extends ConsumerWidget {
                   ),
                 ),
                 Text(
-                  '${monthTargetMinKm.toStringAsFixed(0)}~${monthTargetMaxKm.toStringAsFixed(0)}km 목표',
+                  '${monthTargetMinKm.toStringAsFixed(1)}km 최소 목표',
                   style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],
@@ -333,7 +342,7 @@ class _MonthlyStatsCard extends ConsumerWidget {
                 Text(
                   achieved
                       ? '최소 목표 달성! 🎉'
-                      : '목표까지 ${(monthTargetMinKm - totalKm).toStringAsFixed(1)}km 남았어요',
+                      : '목표까지 ${(monthTargetMinKm - goalKm).toStringAsFixed(1)}km 남았어요',
                   style: TextStyle(
                     fontSize: 12,
                     color: achieved

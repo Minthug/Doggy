@@ -8,6 +8,7 @@ import 'legal_provider.dart';
 import '../../../dog/domain/providers/dog_provider.dart';
 import '../../../household/domain/providers/household_provider.dart';
 import '../../../walk/domain/providers/walk_provider.dart';
+import '../../../walk/domain/providers/monthly_medal_provider.dart';
 import '../../../walk/domain/providers/walk_active_provider.dart';
 import '../../../home/domain/providers/home_provider.dart';
 import '../../../../main.dart' show navigatorKey;
@@ -135,5 +136,8 @@ class AuthAction {
     _ref.invalidate(walkHistoryProvider);
     _ref.invalidate(walkActiveProvider);
     _ref.invalidate(monthlyWalkStatsProvider);
+    _ref.invalidate(monthlyMedalProgressProvider);
+    _ref.invalidate(monthlyMedalsProvider);
+    _ref.invalidate(walkMilestonesProvider);
   }
 }

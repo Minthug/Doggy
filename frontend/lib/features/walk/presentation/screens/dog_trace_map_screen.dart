@@ -461,12 +461,11 @@ class _DogTraceMapScreenState extends ConsumerState<DogTraceMapScreen> {
         final marker = NMarker(
           id: 'marking-spot-${spot.id}',
           position: NLatLng(spot.lat, spot.lng),
-          icon: const NOverlayImage.fromAssetImage(
-            'assets/markers/route/spot-family.png',
+          icon: NOverlayImage.fromAssetImage(
+            spot.familyDogCount > 0
+                ? 'assets/markers/route/spot-family.png'
+                : 'assets/markers/route/spot-other.png',
           ),
-          iconTintColor: spot.familyDogCount > 0
-              ? Colors.transparent
-              : otherMarkingColor,
           size: Size.square(shared ? 32 : 42),
           anchor: NPoint(shared ? .85 : .5, .5),
           alpha: markingScentOpacity(
@@ -482,9 +481,8 @@ class _DogTraceMapScreenState extends ConsumerState<DogTraceMapScreen> {
             id: 'marking-spot-other-${spot.id}',
             position: NLatLng(spot.lat, spot.lng),
             icon: const NOverlayImage.fromAssetImage(
-              'assets/markers/route/spot-family.png',
+              'assets/markers/route/spot-other.png',
             ),
-            iconTintColor: otherMarkingColor,
             size: const Size(32, 32),
             anchor: const NPoint(.15, .5),
             alpha: marker.alpha,
