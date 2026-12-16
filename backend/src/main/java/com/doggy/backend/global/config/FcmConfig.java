@@ -40,7 +40,8 @@ public class FcmConfig {
                 return;
             }
 
-            FirebaseApp.initializeApp(FirebaseOptions.builder().setCredentials(credentials).build());
+            FirebaseApp.initializeApp(FirebaseOptions.builder().setCredentials(credentials)
+                    .setConnectTimeout(3000).setReadTimeout(5000).setWriteTimeout(5000).build());
             log.info("Firebase 초기화 완료");
         } catch (IOException e) {
             log.warn("Firebase 초기화 실패: {}", e.getMessage());

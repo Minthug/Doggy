@@ -27,6 +27,15 @@ public class FcmService {
         }
 
         try {
+            var android = AndroidConfig.builder()
+                    .setNotification(AndroidNotification.builder().setChannelId(channel.channelId).build())
+                    .setPriority(channel == Channel.PING ? AndroidConfig.Priority.HIGH : AndroidConfig.Priority.NORMAL)
+                    .putData("channel", channel.channelId);
+            var apns = ApnsConfig.builder().setAps(Aps.builder().setSound("default").build());
+            if (channel == Channel.PING) {
+                android.setTtl(30_000);
+                apns.putHeader("apns-expiration", Long.toString(java.time.Instant.now().plusSeconds(30).getEpochSecond()));
+            }
             Message message = Message.builder()
                     .setToken(fcmToken)
                     .setNotification(Notification.builder()
@@ -34,21 +43,9 @@ public class FcmService {
                             .setBody(body)
                             .build())
                     // Android: 채널 지정 + heads-up 우선순위
-                    .setAndroidConfig(AndroidConfig.builder()
-                            .setNotification(AndroidNotification.builder()
-                                    .setChannelId(channel.channelId)
-                                    .build())
-                            .setPriority(channel == Channel.PING
-                                    ? AndroidConfig.Priority.HIGH
-                                    : AndroidConfig.Priority.NORMAL)
-                            .putData("channel", channel.channelId)
-                            .build())
+                    .setAndroidConfig(android.build())
                     // iOS: 즉시 표시 (critical 아닌 일반 알림)
-                    .setApnsConfig(ApnsConfig.builder()
-                            .setAps(Aps.builder()
-                                    .setSound("default")
-                                    .build())
-                            .build())
+                    .setApnsConfig(apns.build())
                     .build();
 
             String response = FirebaseMessaging.getInstance().send(message);

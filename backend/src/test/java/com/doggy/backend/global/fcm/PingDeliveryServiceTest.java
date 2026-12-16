@@ -1,0 +1,46 @@
+package com.doggy.backend.global.fcm;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
+import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.*;
+
+class PingDeliveryServiceTest {
+    @Test void notificationWaitsForCommitAndDoesNotBlockLocationRequest() {
+        var fcm = mock(FcmService.class);
+        List<Runnable> queued = new ArrayList<>();
+        var delivery = new PingDeliveryService(fcm, queued::add);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            delivery.sendAfterCommit("test", "title", "body");
+            assertThat(queued).isEmpty();
+            verifyNoInteractions(fcm);
+            TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCommit());
+            assertThat(queued).hasSize(1);
+            verifyNoInteractions(fcm);
+            queued.getFirst().run();
+            verify(fcm).sendToToken("test", "title", "body", FcmService.Channel.PING);
+        } finally { TransactionSynchronizationManager.clearSynchronization(); }
+    }
+
+    @Test void rollbackDoesNotSendNotification() {
+        var fcm = mock(FcmService.class);
+        TaskExecutor executor = mock(TaskExecutor.class);
+        var delivery = new PingDeliveryService(fcm, executor);
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            delivery.sendAfterCommit("test", "title", "body");
+            TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCompletion(1));
+            verifyNoInteractions(executor, fcm);
+        } finally { TransactionSynchronizationManager.clearSynchronization(); }
+    }
+
+    @Test void fullQueueDoesNotFailCommittedLocationUpdate() {
+        var delivery = new PingDeliveryService(mock(FcmService.class), task -> { throw new RejectedExecutionException(); });
+        assertThatCode(() -> delivery.sendAfterCommit("test", "title", "body")).doesNotThrowAnyException();
+    }
+}

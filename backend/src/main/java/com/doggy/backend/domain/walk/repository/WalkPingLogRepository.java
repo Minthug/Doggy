@@ -3,6 +3,7 @@ package com.doggy.backend.domain.walk.repository;
 import com.doggy.backend.domain.walk.entity.WalkPingLog;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
@@ -11,6 +12,16 @@ import java.util.List;
 import java.util.Optional;
 
 public interface WalkPingLogRepository extends JpaRepository<WalkPingLog, Long> {
+
+    @Modifying
+    @Query(value = """
+            INSERT INTO walk_ping_logs(session_a_id, session_b_id, pinged_at)
+            VALUES (:a, :b, :now)
+            ON CONFLICT (session_a_id, session_b_id) DO UPDATE SET pinged_at = EXCLUDED.pinged_at
+            WHERE walk_ping_logs.pinged_at <= :threshold
+            """, nativeQuery = true)
+    int claimEncounter(@Param("a") Long a, @Param("b") Long b,
+                       @Param("now") LocalDateTime now, @Param("threshold") LocalDateTime threshold);
 
     Optional<WalkPingLog> findBySessionAIdAndSessionBId(Long sessionAId, Long sessionBId);
 

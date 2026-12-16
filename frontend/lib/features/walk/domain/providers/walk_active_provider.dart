@@ -10,6 +10,7 @@ import '../../data/models/walk_model.dart';
 import '../../data/local/walk_draft_store.dart';
 import '../../data/repositories/walk_repository.dart';
 import 'walk_provider.dart';
+import '../walk_proximity_reporter.dart';
 
 String _formatDateTime(DateTime dt) {
   final local = dt.toLocal();
@@ -246,7 +247,9 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
   DateTime? _pausedAt;
 
   // 위치 스트림 기반 핑 — 마지막 서버 전송 시각
-  DateTime? _lastPingAt;
+  late final _proximityReporter = WalkProximityReporter(
+    send: _repository.updateLocation,
+  );
   static const _pingIntervalSeconds = 10;
   static const _locationWaitTimeout = Duration(seconds: 15);
   static const _stationarySampleInterval = Duration(seconds: 5);
@@ -412,7 +415,6 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
     _walkStartedAt = DateTime.now();
     _pausedSeconds = 0;
     _pausedAt = null;
-    _lastPingAt = null;
     _nextPointStartsSegment = false;
     _lastMovingFixAt = null;
     _lastStreamFixAt = null;
@@ -450,7 +452,6 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
     _walkStartedAt = DateTime.now();
     _pausedSeconds = 0;
     _pausedAt = null;
-    _lastPingAt = null;
     _nextPointStartsSegment = false;
     _lastMovingFixAt = null;
     _lastStreamFixAt = null;
@@ -782,6 +783,11 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
         );
         if (state.status == WalkStatus.inProgress &&
             !_completing &&
+            state.session?.id == sessionId) {
+          _reportProximityPosition(position);
+        }
+        if (state.status == WalkStatus.inProgress &&
+            !_completing &&
             state.session?.id == sessionId &&
             position.speed.isFinite &&
             position.speed > 0.8 &&
@@ -818,6 +824,25 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
         _stationarySampleInFlight = false;
       }
     });
+  }
+
+  void _reportProximityPosition(Position position) {
+    final session = state.session;
+    if (session == null || state.status != WalkStatus.inProgress || _completing) {
+      return;
+    }
+    unawaited(
+      _proximityReporter.report(session.id, position).catchError((
+        Object error,
+      ) {
+        debugPrint('[핑] 위치 업데이트 실패: $error');
+        if (mounted &&
+            state.session?.id == session.id &&
+            state.status == WalkStatus.inProgress) {
+          _handlePingError(error);
+        }
+      }),
+    );
   }
 
   Future<void> _startTracking() async {
@@ -895,6 +920,7 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
                   locationTrackingStatus: LocationTrackingStatus.tracking,
                 );
               }
+              _reportProximityPosition(position);
               final now = DateTime.now();
               final recordedAt = position.timestamp;
               final lastPoint = state.points.isEmpty ? null : state.points.last;
@@ -962,28 +988,6 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
                 currentPosition: position,
               );
               _persistPoint(newPoint);
-
-              // 위치 콜백에서 직접 서버 핑 — 백그라운드에서도 동작
-              final session = state.session;
-              if (session == null || state.status != WalkStatus.inProgress) {
-                return;
-              }
-
-              if (_lastPingAt == null ||
-                  now.difference(_lastPingAt!).inSeconds >=
-                      _pingIntervalSeconds) {
-                _lastPingAt = now;
-                _repository
-                    .updateLocation(
-                      session.id,
-                      position.latitude,
-                      position.longitude,
-                    )
-                    .catchError((e) {
-                      debugPrint('[핑] 위치 업데이트 실패: $e');
-                      _handlePingError(e);
-                    });
-              }
             },
             onError: (Object error) {
               debugPrint('[위치] 위치 스트림 오류: $error');
