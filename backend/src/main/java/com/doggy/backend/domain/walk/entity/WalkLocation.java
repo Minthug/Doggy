@@ -28,6 +28,11 @@ public class WalkLocation {
     @Column(nullable = false)
     private LocalDateTime updatedAt;
 
+    @Column(nullable = false)
+    private int alertDeliveryVersion;
+
+    public void setAlertDeliveryVersion(int version) { this.alertDeliveryVersion = version; }
+
     @Builder
     public WalkLocation(WalkSession walkSession, Double lat, Double lng) {
         this.walkSession = walkSession;

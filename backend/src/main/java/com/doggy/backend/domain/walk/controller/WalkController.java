@@ -126,12 +126,13 @@ public class WalkController {
     }
 
     @PatchMapping("/{sessionId}/location")
-    public ResponseEntity<Void> updateLocation(
+    public ResponseEntity<?> updateLocation(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long sessionId,
             @Valid @RequestBody UpdateLocationRequest request) {
-        walkPingService.updateLocationAndPing(principal.getId(), sessionId, request.lat(), request.lng());
-        return ResponseEntity.noContent().build();
+        int version = request.alertDeliveryVersion() == null ? 0 : request.alertDeliveryVersion();
+        var alerts = walkPingService.updateLocationAndPing(principal.getId(), sessionId, request.lat(), request.lng(), version);
+        return version > 0 ? ResponseEntity.ok(java.util.Map.of("alerts", alerts)) : ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{sessionId}/meets")

@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.*;
 
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=validate")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(QueryDslConfig.class)
+@Import({QueryDslConfig.class, WalkPingService.class})
 @EnabledIfEnvironmentVariable(named = "DOGGY_AUTH_TEST_DB_URL", matches = "jdbc:postgresql://(localhost|127\\.0\\.0\\.1):[0-9]+/doggy_auth_tx_test")
 class WalkPingDatabaseTest {
     @DynamicPropertySource static void database(DynamicPropertyRegistry p) {
@@ -38,6 +38,36 @@ class WalkPingDatabaseTest {
     @Autowired UserRepository users;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager manager;
+    @Autowired WalkPingService service;
+    @Autowired com.doggy.backend.domain.dog.repository.DogRepository dogs;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    com.doggy.backend.global.fcm.PingDeliveryService delivery;
+
+    @Test void bothRecipientsRecoverSameAlertFromNextLocationResponseWithoutNewClaim() {
+        var now = LocalDateTime.now();
+        var firstUser = users.saveAndFlush(User.builder().nickname("first").build());
+        var secondUser = users.saveAndFlush(User.builder().nickname("second").build());
+        var first = sessions.saveAndFlush(WalkSession.builder().user(firstUser).startedAt(now).build());
+        var second = sessions.saveAndFlush(WalkSession.builder().user(secondUser).startedAt(now).build());
+        first.setDogs(java.util.List.of(dogs.saveAndFlush(com.doggy.backend.domain.dog.entity.Dog.builder().user(firstUser).name("보리").build())));
+        second.setDogs(java.util.List.of(dogs.saveAndFlush(com.doggy.backend.domain.dog.entity.Dog.builder().user(secondUser).name("구름").build())));
+        sessions.flush();
+        assertThat(service.updateLocationAndPing(firstUser.getId(), first.getId(), 0, -140, 2)).isEmpty();
+        var detected = service.updateLocationAndPing(secondUser.getId(), second.getId(), 0.0001, -140, 2);
+        var recovered = service.updateLocationAndPing(firstUser.getId(), first.getId(), 0, -140, 2);
+        var repeated = service.updateLocationAndPing(secondUser.getId(), second.getId(), 0.0001, -140, 2);
+        assertThat(detected).hasSize(1);
+        assertThat(recovered).hasSize(1);
+        assertThat(repeated).isEqualTo(detected);
+        assertThat(recovered.getFirst().recipientUserId()).isEqualTo(firstUser.getId());
+        assertThat(recovered.getFirst().encounterId()).isNotEqualTo(detected.getFirst().encounterId());
+        var sent = org.mockito.ArgumentCaptor.forClass(com.doggy.backend.domain.walk.dto.WalkPingAlert.class);
+        org.mockito.Mockito.verify(delivery, org.mockito.Mockito.times(2)).sendAfterCommit(org.mockito.ArgumentMatchers.isNull(), sent.capture(), org.mockito.ArgumentMatchers.eq(true));
+        assertThat(sent.getAllValues()).containsExactlyInAnyOrder(detected.getFirst(), recovered.getFirst());
+        jdbc.update("UPDATE walk_ping_logs SET pinged_at = ? WHERE session_a_id = ? AND session_b_id = ?", now.minusSeconds(31), first.getId(), second.getId());
+        // Native update 이후 영속성 캐시도 비워 실제 만료 조회를 확인한다.
+        assertThat(service.updateLocationAndPing(firstUser.getId(), first.getId(), 0, -140, 2)).isEmpty();
+    }
 
     @Test void nearbyQueryExcludesOutsideRadiusOldAndPausedLocations() {
         var now = LocalDateTime.now();

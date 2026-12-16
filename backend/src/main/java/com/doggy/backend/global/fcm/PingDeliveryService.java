@@ -8,6 +8,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
+import com.doggy.backend.domain.walk.dto.WalkPingAlert;
 import java.util.concurrent.RejectedExecutionException;
 
 @Slf4j
@@ -21,14 +22,14 @@ public class PingDeliveryService {
         this.executor = executor;
     }
 
-    public void sendAfterCommit(String token, String title, String body) {
+    public void sendAfterCommit(String token, WalkPingAlert alert, boolean dataOnlyAndroid) {
         if (token == null || token.isBlank()) return;
-        Instant expiresAt = Instant.now().plusSeconds(30);
+        Instant expiresAt = alert.expiresAt();
         Runnable enqueue = () -> {
             try {
                 executor.execute(() -> {
                     if (Instant.now().isBefore(expiresAt)) {
-                        fcm.sendToToken(token, title, body, FcmService.Channel.PING);
+                        fcm.sendPingToToken(token, alert, dataOnlyAndroid);
                     } else {
                         log.warn("만남 알림 만료: 전송 대기 30초 초과");
                     }

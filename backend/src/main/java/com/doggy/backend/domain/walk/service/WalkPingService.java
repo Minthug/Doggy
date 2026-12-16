@@ -2,10 +2,10 @@ package com.doggy.backend.domain.walk.service;
 
 import com.doggy.backend.domain.dog.entity.Dog;
 import com.doggy.backend.domain.dog.entity.Dog.DogWarning;
-import com.doggy.backend.domain.dog.entity.DogFavorite;
 import com.doggy.backend.domain.dog.repository.DogFavoriteRepository;
 import com.doggy.backend.domain.dog.repository.DogRepository;
 import com.doggy.backend.domain.walk.entity.WalkLocation;
+import com.doggy.backend.domain.walk.dto.WalkPingAlert;
 import com.doggy.backend.domain.walk.entity.WalkSession;
 import com.doggy.backend.domain.walk.repository.WalkLocationRepository;
 import com.doggy.backend.domain.walk.repository.WalkPingLogRepository;
@@ -39,7 +39,12 @@ public class WalkPingService {
     private final PingDeliveryService delivery;
 
     @Transactional
-    public void updateLocationAndPing(Long userId, Long sessionId, double lat, double lng) {
+    public List<WalkPingAlert> updateLocationAndPing(Long userId, Long sessionId, double lat, double lng) {
+        return updateLocationAndPing(userId, sessionId, lat, lng, 0);
+    }
+
+    @Transactional
+    public List<WalkPingAlert> updateLocationAndPing(Long userId, Long sessionId, double lat, double lng, int deliveryVersion) {
         RequestLimits.validateLatLng(lat, lng);
         WalkSession session = walkSessionRepository.findById(sessionId)
                 .orElseThrow(() -> BusinessException.notFound("산책 세션을 찾을 수 없습니다"));
@@ -55,6 +60,7 @@ public class WalkPingService {
         WalkLocation location = walkLocationRepository.findByWalkSession_Id(sessionId)
                 .orElseGet(() -> WalkLocation.builder().walkSession(session).lat(lat).lng(lng).build());
         location.update(lat, lng);
+        location.setAlertDeliveryVersion(deliveryVersion);
         walkLocationRepository.save(location);
 
         // 근접 세션 탐색
@@ -62,7 +68,7 @@ public class WalkPingService {
         List<WalkLocation> nearbyLocations = walkLocationRepository.findNearby(
                 sessionId, lat, lng, PING_RADIUS_METERS, staleThreshold);
 
-        if (nearbyLocations.isEmpty()) return;
+        if (nearbyLocations.isEmpty()) return List.of();
 
         // 근처 세션 ID 추출 후 WalkSession + User 배치 로딩
         List<Long> nearbySessionIds = nearbyLocations.stream()
@@ -72,116 +78,58 @@ public class WalkPingService {
                 .findBySessionIdsWithUser(nearbySessionIds).stream()
                 .collect(Collectors.toMap(wl -> wl.getWalkSession().getId(), wl -> wl));
 
-        List<Dog> myDogs = walkingDogs(session);
-        Set<DogWarning> myWarnings = collectWarnings(myDogs);
-        String myFcmToken = session.getUser().getFcmToken();
-
-        LocalDateTime cooldownThreshold = LocalDateTime.now().minusMinutes(COOLDOWN_MINUTES);
-
-        // 같은 쌍의 양쪽 위치가 동시에 갱신돼도 한 요청만 알림을 예약한다.
-        LocalDateTime now = LocalDateTime.now();
-        List<WalkLocation> validNearby = nearbyLocations.stream()
-                .filter(nearby -> nearbyBySessionId.containsKey(nearby.getWalkSession().getId()))
-                .sorted(java.util.Comparator.comparing(wl -> wl.getWalkSession().getId()))
-                .filter(nearby -> {
-                    Long otherId = nearby.getWalkSession().getId();
-                    return walkPingLogRepository.claimEncounter(Math.min(sessionId, otherId),
-                            Math.max(sessionId, otherId), now, cooldownThreshold) == 1;
-                }).toList();
-
-        if (validNearby.isEmpty()) return;
-
-        // 근처 유저 경고 배치 수집
-        List<Long> validNearbyUserIds = validNearby.stream()
-                .map(nearby -> nearbyBySessionId.get(nearby.getWalkSession().getId()))
-                .filter(wl -> wl != null)
-                .map(wl -> wl.getWalkSession().getUser().getId())
-                .toList();
-        List<Dog> nearbyDogs = validNearby.stream()
-                .flatMap(wl -> walkingDogs(nearbyBySessionId.get(wl.getWalkSession().getId()).getWalkSession()).stream())
-                .collect(Collectors.toMap(Dog::getId, d -> d, (first, second) -> first)).values().stream().toList();
-        Set<DogWarning> allNearbyWarnings = collectWarnings(nearbyDogs);
-
-        if (!nearbyDogs.isEmpty()) {
-            sendAggregatedPingNotification(myFcmToken, nearbyDogs.size(), allNearbyWarnings);
-        }
-
-        // 즐겨찾기 배치 조회: 근처 유저들이 내 강아지를 즐겨찾기했는지 확인
-        List<Long> myDogIds = myDogs.stream().map(Dog::getId).toList();
-        Map<Long, List<Dog>> favoritedMyDogsByNearbyUser = myDogIds.isEmpty()
-                ? Map.of()
-                : dogFavoriteRepository.findByUserIdInAndDogIdIn(validNearbyUserIds, myDogIds)
-                        .stream()
-                        .collect(Collectors.groupingBy(
-                                f -> f.getUser().getId(),
-                                Collectors.mapping(DogFavorite::getDog, Collectors.toList())
-                        ));
-
-        // 기록 커밋 이후 각 근처 유저에게 알림을 보낸다.
-        for (WalkLocation nearby : validNearby) {
-            Long nearbySessionId = nearby.getWalkSession().getId();
-            WalkLocation nearbyWithUser = nearbyBySessionId.get(nearbySessionId);
-            if (nearbyWithUser == null) continue;
-            Long nearbyUserId = nearbyWithUser.getWalkSession().getUser().getId();
-            String nearbyFcmToken = nearbyWithUser.getWalkSession().getUser().getFcmToken();
-
-            if (!myDogs.isEmpty() && nearbyFcmToken != null && !nearbyFcmToken.isBlank()) {
-                List<Dog> favoritedDogs = favoritedMyDogsByNearbyUser.get(nearbyUserId);
-                if (favoritedDogs != null && !favoritedDogs.isEmpty()) {
-                    sendFavoriteDogPingNotification(nearbyFcmToken, favoritedDogs);
-                } else {
-                    sendPingNotification(nearbyFcmToken, myWarnings);
-                }
+        LocalDateTime now = LocalDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        for (WalkLocation nearby : nearbyLocations.stream()
+                .sorted(java.util.Comparator.comparing(wl -> wl.getWalkSession().getId())).toList()) {
+            Long otherId = nearby.getWalkSession().getId();
+            WalkLocation other = nearbyBySessionId.get(otherId);
+            if (other == null) continue;
+            if (walkPingLogRepository.claimEncounter(Math.min(sessionId, otherId), Math.max(sessionId, otherId),
+                    now, now.minusMinutes(COOLDOWN_MINUTES)) == 1) {
+                var mine = alertFor(session, other.getWalkSession(), now);
+                var theirs = alertFor(other.getWalkSession(), session, now);
+                if (mine != null) delivery.sendAfterCommit(session.getUser().getFcmToken(), mine, deliveryVersion == 2);
+                if (theirs != null) delivery.sendAfterCommit(other.getWalkSession().getUser().getFcmToken(), theirs,
+                        other.getAlertDeliveryVersion() == 2);
             }
         }
+
+        // 상대가 먼저 감지해도 내 다음 위치 응답에서 같은 알림을 받는다.
+        return walkPingLogRepository.findRecentBySessionIds(List.of(sessionId), now.minusSeconds(30)).stream()
+                .map(log -> {
+                    Long otherId = log.getSessionAId().equals(sessionId) ? log.getSessionBId() : log.getSessionAId();
+                    var other = nearbyBySessionId.get(otherId);
+                    return other == null ? null : alertFor(session, other.getWalkSession(), log.getPingedAt());
+                }).filter(java.util.Objects::nonNull).toList();
+    }
+
+    private WalkPingAlert alertFor(WalkSession recipient, WalkSession other, LocalDateTime detectedAt) {
+        List<Dog> dogs = walkingDogs(other);
+        if (dogs.isEmpty()) return null;
+        var favorites = dogFavoriteRepository.findByUserIdInAndDogIdIn(List.of(recipient.getUser().getId()),
+                dogs.stream().map(Dog::getId).toList());
+        Set<DogWarning> warnings = collectWarnings(dogs);
+        String title = "🐾 근처에 강아지 " + dogs.size() + "마리가 있어요!";
+        String body = "50m 내에 " + dogs.size() + "마리의 강아지가 있어요.";
+        if (!warnings.isEmpty()) {
+            body = "50m 내에 " + dogs.size() + "마리가 있어요 (⚠️ " + warnings.stream().sorted()
+                    .map(this::warningLabel).collect(Collectors.joining(", ")) + " 포함)";
+        }
+        if (!favorites.isEmpty()) {
+            title = "⭐ 즐겨찾기 강아지가 근처에 있어요!";
+            body = favorites.stream().map(f -> f.getDog().getName()).distinct().collect(Collectors.joining(", "))
+                    + "이(가) 50m 내에 있어요!";
+        }
+        String key = Math.min(recipient.getId(), other.getId()) + ":" + Math.max(recipient.getId(), other.getId())
+                + ":" + detectedAt.truncatedTo(java.time.temporal.ChronoUnit.MILLIS) + ":" + recipient.getId();
+        String id = java.util.UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return new WalkPingAlert(id, recipient.getUser().getId(), recipient.getId(), title, body,
+                detectedAt.atZone(java.time.ZoneId.systemDefault()).toInstant().plusSeconds(30));
     }
 
     @Transactional
     public void removeLocation(Long sessionId) {
         walkLocationRepository.deleteByWalkSession_Id(sessionId);
-    }
-
-    private void sendAggregatedPingNotification(String fcmToken, int count, Set<DogWarning> warnings) {
-        String title = "🐾 근처에 강아지 " + count + "마리가 있어요!";
-        String body;
-        if (!warnings.isEmpty()) {
-            String warningText = warnings.stream()
-                    .map(this::warningLabel)
-                    .collect(Collectors.joining(", "));
-            body = "50m 내에 " + count + "마리가 있어요 (⚠️ " + warningText + " 포함)";
-        } else {
-            body = "50m 내에 " + count + "마리의 강아지가 있어요.";
-        }
-        delivery.sendAfterCommit(fcmToken, title, body);
-    }
-
-    private void sendPingNotification(String fcmToken, Set<DogWarning> nearbyWarnings) {
-        if (fcmToken == null || fcmToken.isBlank()) return;
-
-        String title;
-        String body;
-
-        if (!nearbyWarnings.isEmpty()) {
-            String warningText = nearbyWarnings.stream()
-                    .map(this::warningLabel)
-                    .collect(Collectors.joining(", "));
-            title = "⚠️ 주의! 근처에 특이사항 강아지가 있어요";
-            body = "[" + warningText + "] 강아지가 50m 내에 있어요!";
-        } else {
-            title = "🐾 근처에 강아지가 있어요!";
-            body = "50m 내에 다른 강아지가 있어요.";
-        }
-
-        delivery.sendAfterCommit(fcmToken, title, body);
-    }
-
-    private void sendFavoriteDogPingNotification(String fcmToken, List<Dog> favoritedDogs) {
-        String dogNames = favoritedDogs.stream()
-                .map(Dog::getName)
-                .collect(Collectors.joining(", "));
-        String title = "⭐ 즐겨찾기 강아지가 근처에 있어요!";
-        String body = dogNames + "이(가) 50m 내에 있어요!";
-        delivery.sendAfterCommit(fcmToken, title, body);
     }
 
     private List<Dog> walkingDogs(WalkSession session) {

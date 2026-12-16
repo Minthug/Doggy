@@ -5,10 +5,16 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/api_client.dart';
 import 'in_app_banner.dart' show InAppBanner, BannerType;
+import 'ping_alert.dart';
+import 'ping_alert_notifications.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // 백그라운드 수신 시 시스템이 자동 표시 (별도 처리 불필요)
+  if (message.data['channel'] == 'ping' &&
+      message.data['encounterId'] != null &&
+      message.notification == null) {
+    await PingAlertNotifications.show(PingAlert.fromJson(message.data));
+  }
 }
 
 final fcmServiceProvider = Provider<FcmService>((ref) {
@@ -184,6 +190,11 @@ class FcmService {
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
     if (!_active) return;
     debugPrint('[FCM] 포그라운드 메시지 수신: ${message.notification?.title}');
+    if (message.data['channel'] == 'ping' &&
+        message.data['encounterId'] != null) {
+      await showProximityAlert(PingAlert.fromJson(message.data));
+      return;
+    }
     final notification = message.notification;
     if (notification == null) {
       debugPrint('[FCM] notification 페이로드 없음 — 무시');
@@ -216,6 +227,11 @@ class FcmService {
       body: notification.body ?? '',
       type: bannerType,
     );
+  }
+
+  Future<void> showProximityAlert(PingAlert alert) async {
+    if (!_active) return;
+    await PingAlertNotifications.show(alert, emitBanner: true);
   }
 
   BannerType _toBannerType(String channelId) {

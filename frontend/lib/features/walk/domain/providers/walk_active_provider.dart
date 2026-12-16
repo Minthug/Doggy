@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import '../../../../core/notifications/fcm_service.dart';
 import '../../../dog/data/models/dog_model.dart';
 import '../../data/models/walk_model.dart';
 import '../../data/local/walk_draft_store.dart';
@@ -248,7 +249,7 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
 
   // 위치 스트림 기반 핑 — 마지막 서버 전송 시각
   late final _proximityReporter = WalkProximityReporter(
-    send: _repository.updateLocation,
+    send: _sendProximityLocation,
   );
   static const _pingIntervalSeconds = 10;
   static const _locationWaitTimeout = Duration(seconds: 15);
@@ -496,12 +497,14 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
         final session = state.session;
         if (pos == null || session == null) return;
         if (state.status != WalkStatus.inProgress) return;
-        _repository
-            .updateLocation(session.id, pos.latitude, pos.longitude)
-            .catchError((e) {
-              debugPrint('[핑] 위치 업데이트 실패: $e');
-              _handlePingError(e);
-            });
+        _sendProximityLocation(
+          session.id,
+          pos.latitude,
+          pos.longitude,
+        ).catchError((e) {
+          debugPrint('[핑] 위치 업데이트 실패: $e');
+          _handlePingError(e);
+        });
       },
     );
   }
@@ -828,7 +831,9 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
 
   void _reportProximityPosition(Position position) {
     final session = state.session;
-    if (session == null || state.status != WalkStatus.inProgress || _completing) {
+    if (session == null ||
+        state.status != WalkStatus.inProgress ||
+        _completing) {
       return;
     }
     unawaited(
@@ -843,6 +848,25 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
         }
       }),
     );
+  }
+
+  Future<void> _sendProximityLocation(
+    int sessionId,
+    double lat,
+    double lng,
+  ) async {
+    final alerts = await _repository.updateLocation(sessionId, lat, lng);
+    if (!mounted ||
+        _completing ||
+        state.session?.id != sessionId ||
+        state.status != WalkStatus.inProgress) {
+      return;
+    }
+    for (final alert in alerts) {
+      if (alert.sessionId == sessionId) {
+        await _ref.read(fcmServiceProvider).showProximityAlert(alert);
+      }
+    }
   }
 
   Future<void> _startTracking() async {

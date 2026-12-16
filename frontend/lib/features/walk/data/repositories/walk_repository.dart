@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'dart:io';
+import '../../../../core/notifications/ping_alert.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/api/api_client.dart';
 import '../models/walk_model.dart';
@@ -266,11 +268,26 @@ class WalkRepository {
     await _dio.post('/api/walks/$sessionId/bookmark');
   }
 
-  Future<void> updateLocation(int sessionId, double lat, double lng) async {
-    await _dio.patch(
+  Future<List<PingAlert>> updateLocation(
+    int sessionId,
+    double lat,
+    double lng,
+  ) async {
+    final response = await _dio.patch(
       '/api/walks/$sessionId/location',
-      data: {'lat': lat, 'lng': lng},
+      data: {
+        'lat': lat,
+        'lng': lng,
+        'alertDeliveryVersion': Platform.isAndroid ? 2 : 1,
+      },
     );
+    final data = response.data;
+    if (data is! Map || data['alerts'] is! List) return [];
+    return (data['alerts'] as List)
+        .map(
+          (item) => PingAlert.fromJson(Map<String, dynamic>.from(item as Map)),
+        )
+        .toList();
   }
 
   Future<List<WalkMeet>> getMeets(int sessionId) async {

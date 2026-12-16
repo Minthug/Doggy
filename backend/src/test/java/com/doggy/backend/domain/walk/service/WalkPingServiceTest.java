@@ -62,10 +62,15 @@ class WalkPingServiceTest {
         when(locations.findNearby(eq(1L), eq(0.0), eq(-140.0), eq(50.0), any())).thenReturn(List.of(nearby));
         when(locations.findBySessionIdsWithUser(any())).thenReturn(List.of(nearby));
         when(logs.claimEncounter(eq(1L), eq(2L), any(), any())).thenReturn(1, 0);
-        service.updateLocationAndPing(1L, 1L, 0, -140);
-        service.updateLocationAndPing(1L, 1L, 0, -140);
-        verify(delivery).sendAfterCommit(eq("test-device-1"), contains("2마리"), contains("2마리"));
-        verify(delivery).sendAfterCommit(eq("test-device-2"), anyString(), anyString());
+        var log = com.doggy.backend.domain.walk.entity.WalkPingLog.builder().sessionAId(1L).sessionBId(2L).build();
+        when(logs.findRecentBySessionIds(any(), any())).thenReturn(List.of(log));
+        var first = service.updateLocationAndPing(1L, 1L, 0, -140, 2);
+        var retry = service.updateLocationAndPing(1L, 1L, 0, -140, 2);
+        assertThat(first).hasSize(1);
+        assertThat(first.getFirst().title()).contains("2마리");
+        assertThat(first.getFirst().encounterId()).isEqualTo(retry.getFirst().encounterId());
+        verify(delivery).sendAfterCommit(eq("test-device-1"), argThat(a -> a.title().contains("2마리")), eq(true));
+        verify(delivery).sendAfterCommit(eq("test-device-2"), any(), eq(false));
         verifyNoMoreInteractions(delivery);
         verifyNoInteractions(dogs);
     }

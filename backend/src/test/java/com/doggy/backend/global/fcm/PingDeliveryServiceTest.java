@@ -10,20 +10,22 @@ import static org.mockito.Mockito.*;
 import static org.assertj.core.api.Assertions.*;
 
 class PingDeliveryServiceTest {
+    private final com.doggy.backend.domain.walk.dto.WalkPingAlert alert = new com.doggy.backend.domain.walk.dto.WalkPingAlert(
+            "event", 1L, 1L, "title", "body", java.time.Instant.now().plusSeconds(30));
     @Test void notificationWaitsForCommitAndDoesNotBlockLocationRequest() {
         var fcm = mock(FcmService.class);
         List<Runnable> queued = new ArrayList<>();
         var delivery = new PingDeliveryService(fcm, queued::add);
         TransactionSynchronizationManager.initSynchronization();
         try {
-            delivery.sendAfterCommit("test", "title", "body");
+            delivery.sendAfterCommit("test", alert, true);
             assertThat(queued).isEmpty();
             verifyNoInteractions(fcm);
             TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCommit());
             assertThat(queued).hasSize(1);
             verifyNoInteractions(fcm);
             queued.getFirst().run();
-            verify(fcm).sendToToken("test", "title", "body", FcmService.Channel.PING);
+            verify(fcm).sendPingToToken("test", alert, true);
         } finally { TransactionSynchronizationManager.clearSynchronization(); }
     }
 
@@ -33,7 +35,7 @@ class PingDeliveryServiceTest {
         var delivery = new PingDeliveryService(fcm, executor);
         TransactionSynchronizationManager.initSynchronization();
         try {
-            delivery.sendAfterCommit("test", "title", "body");
+            delivery.sendAfterCommit("test", alert, true);
             TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCompletion(1));
             verifyNoInteractions(executor, fcm);
         } finally { TransactionSynchronizationManager.clearSynchronization(); }
@@ -41,6 +43,6 @@ class PingDeliveryServiceTest {
 
     @Test void fullQueueDoesNotFailCommittedLocationUpdate() {
         var delivery = new PingDeliveryService(mock(FcmService.class), task -> { throw new RejectedExecutionException(); });
-        assertThatCode(() -> delivery.sendAfterCommit("test", "title", "body")).doesNotThrowAnyException();
+        assertThatCode(() -> delivery.sendAfterCommit("test", alert, true)).doesNotThrowAnyException();
     }
 }

@@ -10,6 +10,9 @@ import com.google.firebase.messaging.Message;
 import com.google.firebase.messaging.Notification;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import com.doggy.backend.domain.walk.dto.WalkPingAlert;
+import com.google.firebase.messaging.ApsAlert;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -20,6 +23,18 @@ public class FcmService {
     }
 
     public void sendToToken(String fcmToken, String title, String body, Channel channel) {
+        send(fcmToken, title, body, channel, Map.of(), false);
+    }
+
+    public void sendPingToToken(String token, WalkPingAlert alert, boolean dataOnlyAndroid) {
+        send(token, alert.title(), alert.body(), Channel.PING, Map.of(
+                "channel", "ping", "encounterId", alert.encounterId(), "recipientUserId", alert.recipientUserId().toString(),
+                "sessionId", alert.sessionId().toString(), "expiresAt", alert.expiresAt().toString(),
+                "title", alert.title(), "body", alert.body()), dataOnlyAndroid);
+    }
+
+    private void send(String fcmToken, String title, String body, Channel channel,
+                      Map<String, String> data, boolean dataOnlyAndroid) {
         if (fcmToken == null || fcmToken.isBlank()) return;
         if (FirebaseApp.getApps().isEmpty()) {
             log.warn("[FCM] Firebase 미초기화 상태 — 푸시 전송 불가: {}", title);
@@ -31,22 +46,23 @@ public class FcmService {
                     .setNotification(AndroidNotification.builder().setChannelId(channel.channelId).build())
                     .setPriority(channel == Channel.PING ? AndroidConfig.Priority.HIGH : AndroidConfig.Priority.NORMAL)
                     .putData("channel", channel.channelId);
-            var apns = ApnsConfig.builder().setAps(Aps.builder().setSound("default").build());
+            var apns = ApnsConfig.builder().setAps(Aps.builder().setSound("default")
+                    .setAlert(ApsAlert.builder().setTitle(title).setBody(body).build()).build());
             if (channel == Channel.PING) {
                 android.setTtl(30_000);
                 apns.putHeader("apns-expiration", Long.toString(java.time.Instant.now().plusSeconds(30).getEpochSecond()));
             }
-            Message message = Message.builder()
+            var builder = Message.builder()
                     .setToken(fcmToken)
-                    .setNotification(Notification.builder()
-                            .setTitle(title)
-                            .setBody(body)
-                            .build())
+                    .putAllData(data)
                     // Android: 채널 지정 + heads-up 우선순위
                     .setAndroidConfig(android.build())
                     // iOS: 즉시 표시 (critical 아닌 일반 알림)
-                    .setApnsConfig(apns.build())
-                    .build();
+                    .setApnsConfig(apns.build());
+            if (!dataOnlyAndroid) {
+                builder.setNotification(Notification.builder().setTitle(title).setBody(body).build());
+            }
+            Message message = builder.build();
 
             String response = FirebaseMessaging.getInstance().send(message);
             log.info("FCM 전송 성공 [{}]: {}", channel.channelId, response);
