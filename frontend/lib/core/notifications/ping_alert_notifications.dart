@@ -1,4 +1,5 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter/foundation.dart';
 import '../storage/local_cache.dart';
 import 'in_app_banner.dart';
 import 'ping_alert.dart';
@@ -71,7 +72,11 @@ class PingAlertNotifications {
         );
   }
 
-  static Future<void> show(PingAlert alert, {bool emitBanner = false}) async {
+  static Future<void> show(
+    PingAlert alert, {
+    bool emitBanner = false,
+    String source = 'background-push',
+  }) async {
     final receipts = await (_receipts ??= PingReceiptStore.open());
     await (_initialization ??= _initialize());
     await PingAlertPresenter(
@@ -105,6 +110,7 @@ class PingAlertNotifications {
             ),
           ),
         );
+        if (kDebugMode) debugPrint('[근접 알림] 표시 경로: $source');
         if (emitBanner) {
           InAppBanner.emit(
             title: alert.title,

@@ -110,7 +110,10 @@ void main() {
       ..interceptors.add(
         InterceptorsWrapper(
           onRequest: (request, handler) {
-            expect((request.data as Map)['alertDeliveryVersion'], isNonZero);
+            expect(
+              (request.data as Map)['alertDeliveryVersion'],
+              Platform.isAndroid ? 2 : 0,
+            );
             handler.resolve(
               Response(
                 requestOptions: request,

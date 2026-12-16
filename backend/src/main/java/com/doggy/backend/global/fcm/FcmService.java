@@ -43,9 +43,11 @@ public class FcmService {
 
         try {
             var android = AndroidConfig.builder()
-                    .setNotification(AndroidNotification.builder().setChannelId(channel.channelId).build())
                     .setPriority(channel == Channel.PING ? AndroidConfig.Priority.HIGH : AndroidConfig.Priority.NORMAL)
                     .putData("channel", channel.channelId);
+            if (!dataOnlyAndroid) {
+                android.setNotification(AndroidNotification.builder().setChannelId(channel.channelId).build());
+            }
             var apns = ApnsConfig.builder().setAps(Aps.builder().setSound("default")
                     .setAlert(ApsAlert.builder().setTitle(title).setBody(body).build()).build());
             if (channel == Channel.PING) {

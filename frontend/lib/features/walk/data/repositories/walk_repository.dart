@@ -278,7 +278,7 @@ class WalkRepository {
       data: {
         'lat': lat,
         'lng': lng,
-        'alertDeliveryVersion': Platform.isAndroid ? 2 : 1,
+        'alertDeliveryVersion': Platform.isAndroid ? 2 : 0,
       },
     );
     final data = response.data;

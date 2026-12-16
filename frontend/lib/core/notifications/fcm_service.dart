@@ -190,9 +190,13 @@ class FcmService {
   Future<void> _handleForegroundMessage(RemoteMessage message) async {
     if (!_active) return;
     debugPrint('[FCM] 포그라운드 메시지 수신: ${message.notification?.title}');
-    if (message.data['channel'] == 'ping' &&
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        message.data['channel'] == 'ping' &&
         message.data['encounterId'] != null) {
-      await showProximityAlert(PingAlert.fromJson(message.data));
+      await showProximityAlert(
+        PingAlert.fromJson(message.data),
+        source: 'foreground-push',
+      );
       return;
     }
     final notification = message.notification;
@@ -229,9 +233,12 @@ class FcmService {
     );
   }
 
-  Future<void> showProximityAlert(PingAlert alert) async {
+  Future<void> showProximityAlert(
+    PingAlert alert, {
+    String source = 'location-response',
+  }) async {
     if (!_active) return;
-    await PingAlertNotifications.show(alert, emitBanner: true);
+    await PingAlertNotifications.show(alert, emitBanner: true, source: source);
   }
 
   BannerType _toBannerType(String channelId) {
