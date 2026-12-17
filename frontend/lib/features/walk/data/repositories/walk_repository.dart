@@ -271,14 +271,19 @@ class WalkRepository {
   Future<List<PingAlert>> updateLocation(
     int sessionId,
     double lat,
-    double lng,
-  ) async {
+    double lng, {
+    double? accuracyMeters,
+    DateTime? recordedAt,
+  }) async {
     final response = await _dio.patch(
       '/api/walks/$sessionId/location',
       data: {
         'lat': lat,
         'lng': lng,
         'alertDeliveryVersion': Platform.isAndroid ? 2 : 0,
+        'accuracyMeters': ?accuracyMeters,
+        if (recordedAt != null)
+          'recordedAt': recordedAt.toUtc().toIso8601String(),
       },
     );
     final data = response.data;

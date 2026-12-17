@@ -18,6 +18,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,7 +29,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class WalkPingService {
 
-    private static final double PING_RADIUS_METERS = 50.0;
+    private static final double CANDIDATE_RADIUS_METERS = 150.0;
     private static final int COOLDOWN_MINUTES = 5;
     private static final int STALE_SECONDS = 60;
 
@@ -37,6 +39,7 @@ public class WalkPingService {
     private final DogRepository dogRepository;
     private final DogFavoriteRepository dogFavoriteRepository;
     private final PingDeliveryService delivery;
+    private final WalkProximityService proximity;
 
     @Transactional
     public List<WalkPingAlert> updateLocationAndPing(Long userId, Long sessionId, double lat, double lng) {
@@ -45,6 +48,12 @@ public class WalkPingService {
 
     @Transactional
     public List<WalkPingAlert> updateLocationAndPing(Long userId, Long sessionId, double lat, double lng, int deliveryVersion) {
+        return updateLocationAndPing(userId, sessionId, lat, lng, deliveryVersion, null, null);
+    }
+
+    @Transactional
+    public List<WalkPingAlert> updateLocationAndPing(Long userId, Long sessionId, double lat, double lng,
+                                                   int deliveryVersion, Double accuracy, Instant recordedAt) {
         RequestLimits.validateLatLng(lat, lng);
         WalkSession session = walkSessionRepository.findById(sessionId)
                 .orElseThrow(() -> BusinessException.notFound("산책 세션을 찾을 수 없습니다"));
@@ -56,17 +65,28 @@ public class WalkPingService {
             throw BusinessException.badRequest("진행 중인 산책에서만 위치를 갱신할 수 있습니다");
         }
 
-        // 위치 저장 (upsert)
+        proximity.lockLocation(sessionId);
+        // 위치 저장 (upsert). 늦게 도착한 측정으로 최신 위치를 되돌리지 않는다.
         WalkLocation location = walkLocationRepository.findByWalkSession_Id(sessionId)
                 .orElseGet(() -> WalkLocation.builder().walkSession(session).lat(lat).lng(lng).build());
-        location.update(lat, lng);
+        Instant receivedAt = Instant.now();
+        if (recordedAt != null) recordedAt = recordedAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        if (location.getRecordedAt() != null && (recordedAt == null || !recordedAt.isAfter(location.getRecordedAt()))) {
+            return List.of();
+        }
+        if (!usableFix(location, lat, lng, accuracy, recordedAt, receivedAt)) {
+            location.rejectFix();
+            walkLocationRepository.save(location);
+            return List.of();
+        }
+        location.acceptFix(lat, lng, accuracy, recordedAt);
         location.setAlertDeliveryVersion(deliveryVersion);
         walkLocationRepository.save(location);
 
         // 근접 세션 탐색
         LocalDateTime staleThreshold = LocalDateTime.now().minusSeconds(STALE_SECONDS);
         List<WalkLocation> nearbyLocations = walkLocationRepository.findNearby(
-                sessionId, lat, lng, PING_RADIUS_METERS, staleThreshold);
+                sessionId, lat, lng, CANDIDATE_RADIUS_METERS, staleThreshold);
 
         if (nearbyLocations.isEmpty()) return List.of();
 
@@ -84,7 +104,8 @@ public class WalkPingService {
             Long otherId = nearby.getWalkSession().getId();
             WalkLocation other = nearbyBySessionId.get(otherId);
             if (other == null) continue;
-            if (walkPingLogRepository.claimEncounter(Math.min(sessionId, otherId), Math.max(sessionId, otherId),
+            if (proximity.entered(location, other, receivedAt) &&
+                    walkPingLogRepository.claimEncounter(Math.min(sessionId, otherId), Math.max(sessionId, otherId),
                     now, now.minusMinutes(COOLDOWN_MINUTES)) == 1) {
                 var mine = alertFor(session, other.getWalkSession(), now);
                 var theirs = alertFor(other.getWalkSession(), session, now);
@@ -99,7 +120,8 @@ public class WalkPingService {
                 .map(log -> {
                     Long otherId = log.getSessionAId().equals(sessionId) ? log.getSessionBId() : log.getSessionAId();
                     var other = nearbyBySessionId.get(otherId);
-                    return other == null ? null : alertFor(session, other.getWalkSession(), log.getPingedAt());
+                    return other == null || WalkProximityService.distance(location, other) > WalkProximityPolicy.ENTER_METERS
+                            ? null : alertFor(session, other.getWalkSession(), log.getPingedAt());
                 }).filter(java.util.Objects::nonNull).toList();
     }
 
@@ -110,15 +132,15 @@ public class WalkPingService {
                 dogs.stream().map(Dog::getId).toList());
         Set<DogWarning> warnings = collectWarnings(dogs);
         String title = "🐾 근처에 강아지 " + dogs.size() + "마리가 있어요!";
-        String body = "50m 내에 " + dogs.size() + "마리의 강아지가 있어요.";
+        String body = "약 50m 내에 " + dogs.size() + "마리의 강아지가 있어요.";
         if (!warnings.isEmpty()) {
-            body = "50m 내에 " + dogs.size() + "마리가 있어요 (⚠️ " + warnings.stream().sorted()
+            body = "약 50m 내에 " + dogs.size() + "마리가 있어요 (⚠️ " + warnings.stream().sorted()
                     .map(this::warningLabel).collect(Collectors.joining(", ")) + " 포함)";
         }
         if (!favorites.isEmpty()) {
             title = "⭐ 즐겨찾기 강아지가 근처에 있어요!";
             body = favorites.stream().map(f -> f.getDog().getName()).distinct().collect(Collectors.joining(", "))
-                    + "이(가) 50m 내에 있어요!";
+                    + "이(가) 약 50m 내에 있어요!";
         }
         String key = Math.min(recipient.getId(), other.getId()) + ":" + Math.max(recipient.getId(), other.getId())
                 + ":" + detectedAt.truncatedTo(java.time.temporal.ChronoUnit.MILLIS) + ":" + recipient.getId();
@@ -130,6 +152,18 @@ public class WalkPingService {
     @Transactional
     public void removeLocation(Long sessionId) {
         walkLocationRepository.deleteByWalkSession_Id(sessionId);
+        proximity.remove(sessionId);
+    }
+
+    private boolean usableFix(WalkLocation previous, double lat, double lng, Double accuracy, Instant recordedAt, Instant now) {
+        if (accuracy == null && recordedAt == null) return true; // 이전 앱과 호환
+        if (accuracy == null || recordedAt == null || !Double.isFinite(accuracy) || accuracy < 0 || accuracy > 40) return false;
+        if (recordedAt.isBefore(now.minusSeconds(15)) || recordedAt.isAfter(now.plusSeconds(5))) return false;
+        if (previous.getRecordedAt() != null) {
+            double seconds = Duration.between(previous.getRecordedAt(), recordedAt).toNanos() / 1_000_000_000.0;
+            if (seconds <= 0 || WalkProximityPolicy.distance(previous.getLat(), previous.getLng(), lat, lng) / seconds > 12) return false;
+        }
+        return true;
     }
 
     private List<Dog> walkingDogs(WalkSession session) {

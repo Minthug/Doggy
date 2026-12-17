@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -27,20 +28,27 @@ public interface WalkLocationRepository extends JpaRepository<WalkLocation, Long
             SELECT wl.* FROM walk_locations wl
             JOIN walk_sessions ws ON ws.id = wl.walk_session_id
             WHERE ws.status = 'IN_PROGRESS'
+              AND wl.proximity_eligible = TRUE
+              AND (wl.recorded_at IS NULL OR wl.recorded_at > :fixThreshold)
               AND wl.walk_session_id != :sessionId
               AND (6371000 * acos(
-                    LEAST(1.0,
+                    GREATEST(-1.0, LEAST(1.0,
                       cos(radians(:lat)) * cos(radians(wl.lat)) * cos(radians(wl.lng) - radians(:lng))
                       + sin(radians(:lat)) * sin(radians(wl.lat))
-                    )
+                    ))
                   )) <= :radiusMeters
               AND wl.updated_at > :staleThreshold
             """, nativeQuery = true)
-    List<WalkLocation> findNearby(
+    List<WalkLocation> findNearbyWithQuality(
             @Param("sessionId") Long sessionId,
             @Param("lat") double lat,
             @Param("lng") double lng,
             @Param("radiusMeters") double radiusMeters,
-            @Param("staleThreshold") LocalDateTime staleThreshold
+            @Param("staleThreshold") LocalDateTime staleThreshold,
+            @Param("fixThreshold") Instant fixThreshold
     );
+
+    default List<WalkLocation> findNearby(Long sessionId, double lat, double lng, double radiusMeters, LocalDateTime staleThreshold) {
+        return findNearbyWithQuality(sessionId, lat, lng, radiusMeters, staleThreshold, Instant.now().minusSeconds(30));
+    }
 }

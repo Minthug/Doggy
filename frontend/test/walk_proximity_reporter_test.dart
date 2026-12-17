@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:doggy/features/walk/domain/walk_proximity_reporter.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:dio/dio.dart';
+import 'package:doggy/features/walk/data/repositories/walk_repository.dart';
 
 void main() {
   var clock = DateTime(2026, 12, 16, 12);
@@ -20,11 +22,48 @@ void main() {
       );
   setUp(() => clock = DateTime(2026, 12, 16, 12));
 
+  test('GPS 정확도와 측정 시각을 UTC로 서버에 전달한다', () async {
+    Map<String, dynamic>? sent;
+    final dio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            sent = request.data as Map<String, dynamic>;
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                statusCode: 200,
+                data: {'alerts': []},
+              ),
+            );
+          },
+        ),
+      );
+    final repository = WalkRepository(dio);
+    final reporter = WalkProximityReporter(
+      now: () => clock,
+      send: (id, position) async {
+        await repository.updateLocation(
+          id,
+          position.latitude,
+          position.longitude,
+          accuracyMeters: position.accuracy,
+          recordedAt: position.timestamp,
+        );
+      },
+    );
+    final position = fix(accuracy: 7);
+    await reporter.report(1, position);
+    expect(sent?['accuracyMeters'], 7);
+    expect(sent?['recordedAt'], position.timestamp.toUtc().toIso8601String());
+    expect(sent?['lat'], position.latitude);
+  });
+
   test('움직이지 않아도 새 GPS로 10초마다 위치를 갱신한다', () async {
     final calls = <int>[];
     final reporter = WalkProximityReporter(
       now: () => clock,
-      send: (id, lat, lng) async => calls.add(id),
+      send: (id, position) async => calls.add(id),
     );
     for (var i = 0; i < 15; i++) {
       await reporter.report(1, fix());
@@ -37,7 +76,7 @@ void main() {
     var calls = 0;
     final reporter = WalkProximityReporter(
       now: () => clock,
-      send: (id, lat, lng) async {
+      send: (id, position) async {
         calls++;
       },
     );
@@ -61,7 +100,7 @@ void main() {
     var calls = 0;
     final reporter = WalkProximityReporter(
       now: () => clock,
-      send: (id, lat, lng) {
+      send: (id, position) {
         calls++;
         return calls == 1 ? waiting.future : Future.value();
       },

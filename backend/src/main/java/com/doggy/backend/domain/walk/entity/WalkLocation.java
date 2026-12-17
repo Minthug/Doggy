@@ -31,6 +31,20 @@ public class WalkLocation {
     @Column(nullable = false)
     private int alertDeliveryVersion;
 
+    private Double accuracyMeters;
+    private java.time.Instant recordedAt;
+    @Column(nullable = false)
+    private boolean proximityEligible = true;
+
+    public void acceptFix(double lat, double lng, Double accuracy, java.time.Instant measuredAt) {
+        update(lat, lng);
+        this.accuracyMeters = accuracy;
+        this.recordedAt = measuredAt;
+        this.proximityEligible = true;
+    }
+
+    public void rejectFix() { this.proximityEligible = false; }
+
     public void setAlertDeliveryVersion(int version) { this.alertDeliveryVersion = version; }
 
     @Builder

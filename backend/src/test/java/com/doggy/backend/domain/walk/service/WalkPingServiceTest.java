@@ -27,6 +27,7 @@ class WalkPingServiceTest {
     @Mock DogRepository dogs;
     @Mock DogFavoriteRepository favorites;
     @Mock PingDeliveryService delivery;
+    @Mock WalkProximityService proximity;
     @InjectMocks WalkPingService service;
 
     private WalkSession session(long id, long userId) {
@@ -59,9 +60,10 @@ class WalkPingServiceTest {
         var nearby = WalkLocation.builder().walkSession(other).lat(0.0001).lng(-140.0).build();
         when(sessions.findById(1L)).thenReturn(Optional.of(me));
         when(locations.findByWalkSession_Id(1L)).thenReturn(Optional.empty());
-        when(locations.findNearby(eq(1L), eq(0.0), eq(-140.0), eq(50.0), any())).thenReturn(List.of(nearby));
+        when(locations.findNearby(eq(1L), eq(0.0), eq(-140.0), eq(150.0), any())).thenReturn(List.of(nearby));
         when(locations.findBySessionIdsWithUser(any())).thenReturn(List.of(nearby));
-        when(logs.claimEncounter(eq(1L), eq(2L), any(), any())).thenReturn(1, 0);
+        when(proximity.entered(any(), any(), any())).thenReturn(true, false);
+        when(logs.claimEncounter(eq(1L), eq(2L), any(), any())).thenReturn(1);
         var log = com.doggy.backend.domain.walk.entity.WalkPingLog.builder().sessionAId(1L).sessionBId(2L).build();
         when(logs.findRecentBySessionIds(any(), any())).thenReturn(List.of(log));
         var first = service.updateLocationAndPing(1L, 1L, 0, -140, 2);

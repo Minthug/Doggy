@@ -497,11 +497,7 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
         final session = state.session;
         if (pos == null || session == null) return;
         if (state.status != WalkStatus.inProgress) return;
-        _sendProximityLocation(
-          session.id,
-          pos.latitude,
-          pos.longitude,
-        ).catchError((e) {
+        _sendProximityLocation(session.id, pos).catchError((e) {
           debugPrint('[핑] 위치 업데이트 실패: $e');
           _handlePingError(e);
         });
@@ -850,12 +846,14 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
     );
   }
 
-  Future<void> _sendProximityLocation(
-    int sessionId,
-    double lat,
-    double lng,
-  ) async {
-    final alerts = await _repository.updateLocation(sessionId, lat, lng);
+  Future<void> _sendProximityLocation(int sessionId, Position position) async {
+    final alerts = await _repository.updateLocation(
+      sessionId,
+      position.latitude,
+      position.longitude,
+      accuracyMeters: position.accuracy,
+      recordedAt: position.timestamp,
+    );
     if (!mounted ||
         _completing ||
         state.session?.id != sessionId ||

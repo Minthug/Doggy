@@ -6,7 +6,10 @@ import jakarta.validation.constraints.NotNull;
 public record UpdateLocationRequest(
         @NotNull Double lat,
         @NotNull Double lng,
-        @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(2) Integer alertDeliveryVersion
+        @jakarta.validation.constraints.Min(0) @jakarta.validation.constraints.Max(2) Integer alertDeliveryVersion,
+        @jakarta.validation.constraints.PositiveOrZero Double accuracyMeters,
+        java.time.Instant recordedAt
 ) {
-    public UpdateLocationRequest(Double lat, Double lng) { this(lat, lng, null); }
+    public UpdateLocationRequest(Double lat, Double lng) { this(lat, lng, null, null, null); }
+    public UpdateLocationRequest(Double lat, Double lng, Integer version) { this(lat, lng, version, null, null); }
 }

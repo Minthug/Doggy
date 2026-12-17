@@ -131,7 +131,8 @@ public class WalkController {
             @PathVariable Long sessionId,
             @Valid @RequestBody UpdateLocationRequest request) {
         int version = request.alertDeliveryVersion() == null ? 0 : request.alertDeliveryVersion();
-        var alerts = walkPingService.updateLocationAndPing(principal.getId(), sessionId, request.lat(), request.lng(), version);
+        var alerts = walkPingService.updateLocationAndPing(principal.getId(), sessionId, request.lat(), request.lng(), version,
+                request.accuracyMeters(), request.recordedAt());
         return version > 0 ? ResponseEntity.ok(java.util.Map.of("alerts", alerts)) : ResponseEntity.noContent().build();
     }
 

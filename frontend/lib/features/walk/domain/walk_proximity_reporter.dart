@@ -2,7 +2,7 @@ import 'package:geolocator/geolocator.dart';
 
 /// 근접 알림용 위치는 경로의 이동 거리 필터와 독립적으로 갱신한다.
 class WalkProximityReporter {
-  final Future<void> Function(int sessionId, double lat, double lng) send;
+  final Future<void> Function(int sessionId, Position position) send;
   final DateTime Function() now;
   int? _sessionId;
   int? _inFlightSession;
@@ -50,14 +50,15 @@ class WalkProximityReporter {
     }
     if (_inFlightSession == sessionId ||
         _lastAttempt != null &&
-            currentTime.difference(_lastAttempt!) < const Duration(seconds: 10)) {
+            currentTime.difference(_lastAttempt!) <
+                const Duration(seconds: 10)) {
       return;
     }
     _lastAttempt = currentTime;
     _lastPosition = position;
     _inFlightSession = sessionId;
     try {
-      await send(sessionId, position.latitude, position.longitude);
+      await send(sessionId, position);
     } finally {
       if (_inFlightSession == sessionId) _inFlightSession = null;
     }
