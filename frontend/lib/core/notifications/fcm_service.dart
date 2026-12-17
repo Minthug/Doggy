@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -31,6 +32,10 @@ class FcmService {
   FcmService(this._dio, {FirebaseMessaging? messaging})
     : _messaging = messaging ?? FirebaseMessaging.instance;
 
+  void retryProximityReceipts() {
+    if (_active) unawaited(PingAlertNotifications.flushTiming());
+  }
+
   Future<void> initialize() async {
     _active = true;
     _initialization ??= _initializeOnce();
@@ -43,6 +48,7 @@ class FcmService {
       rethrow;
     }
     await _registerToken();
+    unawaited(PingAlertNotifications.flushTiming());
   }
 
   Future<void> _initializeOnce() async {

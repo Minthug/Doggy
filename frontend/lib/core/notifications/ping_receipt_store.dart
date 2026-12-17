@@ -6,20 +6,31 @@ import 'package:path_provider/path_provider.dart';
 class PingReceiptDatabase extends GeneratedDatabase {
   PingReceiptDatabase(super.executor);
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
   List<DatabaseSchemaEntity> get allSchemaEntities => const [];
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (_) => customStatement(
-      'CREATE TABLE IF NOT EXISTS ping_receipts (event_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)',
-    ),
+    onCreate: (_) async {
+      await customStatement(
+        'CREATE TABLE IF NOT EXISTS ping_receipts (event_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)',
+      );
+      await _createOutbox();
+    },
+    onUpgrade: (_, from, to) async {
+      if (from < 2) await _createOutbox();
+    },
     beforeOpen: (_) async {
       await customStatement('PRAGMA busy_timeout = 5000');
     },
   );
+  Future<void> _createOutbox() =>
+      customStatement('''CREATE TABLE IF NOT EXISTS ping_timing_outbox (
+    event_id TEXT NOT NULL, user_id INTEGER NOT NULL, source TEXT NOT NULL,
+    outcome TEXT NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL,
+    PRIMARY KEY(event_id, source, outcome))''');
 }
 
 class PingReceiptStore {

@@ -1,5 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/foundation.dart';
+import 'dart:async';
+import 'ping_timing.dart';
 import '../storage/local_cache.dart';
 import 'in_app_banner.dart';
 import 'ping_alert.dart';
@@ -43,6 +45,7 @@ class PingAlertPresenter {
 class PingAlertNotifications {
   static Future<PingReceiptStore>? _receipts;
   static Future<void>? _initialization;
+  static Future<void>? _flush;
   static final _plugin = FlutterLocalNotificationsPlugin();
 
   static Future<void> _initialize() async {
@@ -77,48 +80,122 @@ class PingAlertNotifications {
     bool emitBanner = false,
     String source = 'background-push',
   }) async {
+    final receivedAt = DateTime.now();
+    final clock = Stopwatch()..start();
     final receipts = await (_receipts ??= PingReceiptStore.open());
-    await (_initialization ??= _initialize());
-    await PingAlertPresenter(
-      receipts: receipts,
-      currentUserKey: () => LocalCache.currentUserKey('ping'),
-      notify: (alert) async {
-        final id =
-            int.parse(
-              alert.encounterId.replaceAll('-', '').substring(0, 8),
-              radix: 16,
-            ) &
-            0x7fffffff;
-        await _plugin.show(
-          id,
-          alert.title,
-          alert.body,
-          NotificationDetails(
-            android: AndroidNotificationDetails(
-              'ping',
-              '근처 강아지 알림',
-              tag: alert.encounterId,
-              importance: Importance.max,
-              priority: Priority.high,
-              playSound: true,
-              enableVibration: true,
-              onlyAlertOnce: true,
-            ),
-            iOS: const DarwinNotificationDetails(
-              presentAlert: false,
-              presentSound: true,
-            ),
-          ),
+    final timing = PingTiming(receipts);
+    if (await LocalCache.currentUserKey('ping') !=
+        '${alert.recipientUserId}_ping') {
+      return;
+    }
+    Future<void> record(String outcome) async {
+      try {
+        await timing.record(
+          alert,
+          source,
+          outcome,
+          receivedAt,
+          clock.elapsedMilliseconds,
         );
-        if (kDebugMode) debugPrint('[근접 알림] 표시 경로: $source');
-        if (emitBanner) {
-          InAppBanner.emit(
-            title: alert.title,
-            body: alert.body,
-            type: BannerType.ping,
+      } catch (_) {
+        /* Measurement must never prevent a notification. */
+      }
+    }
+
+    await record('received');
+    var outcome = 'failed';
+    var blocked = false;
+    try {
+      await (_initialization ??= _initialize());
+      final posted = await PingAlertPresenter(
+        receipts: receipts,
+        currentUserKey: () => LocalCache.currentUserKey('ping'),
+        notify: (alert) async {
+          final id =
+              int.parse(
+                alert.encounterId.replaceAll('-', '').substring(0, 8),
+                radix: 16,
+              ) &
+              0x7fffffff;
+          final android = _plugin
+              .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin
+              >();
+          final channels = await android?.getNotificationChannels();
+          final pingChannels = channels?.where(
+            (channel) => channel.id == 'ping',
           );
-        }
-      },
-    ).show(alert);
+          if (await android?.areNotificationsEnabled() == false ||
+              (pingChannels?.isNotEmpty == true &&
+                  pingChannels!.first.importance == Importance.none)) {
+            blocked = true;
+            return;
+          }
+          await _plugin.show(
+            id,
+            alert.title,
+            alert.body,
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'ping',
+                '근처 강아지 알림',
+                tag: alert.encounterId,
+                importance: Importance.max,
+                priority: Priority.high,
+                playSound: true,
+                enableVibration: true,
+                onlyAlertOnce: true,
+              ),
+              iOS: const DarwinNotificationDetails(
+                presentAlert: false,
+                presentSound: true,
+              ),
+            ),
+          );
+          if (kDebugMode) debugPrint('[근접 알림] 표시 경로: $source');
+          if (emitBanner) {
+            InAppBanner.emit(
+              title: alert.title,
+              body: alert.body,
+              type: BannerType.ping,
+            );
+          }
+        },
+      ).show(alert);
+      if (blocked) await receipts.release(alert.encounterId);
+      outcome = posted
+          ? (blocked ? 'blocked' : 'posted')
+          : (DateTime.now().isBefore(alert.expiresAt)
+                ? 'duplicate'
+                : 'expired');
+    } finally {
+      await record(outcome);
+      if (kDebugMode) {
+        debugPrint(
+          '[근접 알림 측정] id=${alert.encounterId} source=$source outcome=$outcome processingMs=${clock.elapsedMilliseconds}',
+        );
+      }
+      if (source == 'background-push') {
+        try {
+          await timing.flush();
+        } catch (_) {}
+      } else {
+        unawaited(flushTiming());
+      }
+    }
+  }
+
+  static Future<void> flushTiming() =>
+      _flush ??= _flushTiming().whenComplete(() {
+        _flush = null;
+      });
+
+  static Future<void> _flushTiming() async {
+    try {
+      final receipts = await (_receipts ??= PingReceiptStore.open());
+      await PingTiming(receipts).flush();
+    } catch (_) {
+      /* Retry on the next location response or initialization. */
+    }
   }
 }

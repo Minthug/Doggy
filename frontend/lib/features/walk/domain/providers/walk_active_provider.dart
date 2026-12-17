@@ -860,6 +860,7 @@ class WalkActiveNotifier extends StateNotifier<WalkState> {
         state.status != WalkStatus.inProgress) {
       return;
     }
+    _ref.read(fcmServiceProvider).retryProximityReceipts();
     for (final alert in alerts) {
       if (alert.sessionId == sessionId) {
         await _ref.read(fcmServiceProvider).showProximityAlert(alert);

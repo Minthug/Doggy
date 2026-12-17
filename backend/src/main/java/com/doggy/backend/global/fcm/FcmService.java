@@ -26,19 +26,19 @@ public class FcmService {
         send(fcmToken, title, body, channel, Map.of(), false);
     }
 
-    public void sendPingToToken(String token, WalkPingAlert alert, boolean dataOnlyAndroid) {
-        send(token, alert.title(), alert.body(), Channel.PING, Map.of(
+    public boolean sendPingToToken(String token, WalkPingAlert alert, boolean dataOnlyAndroid) {
+        return send(token, alert.title(), alert.body(), Channel.PING, Map.of(
                 "channel", "ping", "encounterId", alert.encounterId(), "recipientUserId", alert.recipientUserId().toString(),
                 "sessionId", alert.sessionId().toString(), "expiresAt", alert.expiresAt().toString(),
                 "title", alert.title(), "body", alert.body()), dataOnlyAndroid);
     }
 
-    private void send(String fcmToken, String title, String body, Channel channel,
+    private boolean send(String fcmToken, String title, String body, Channel channel,
                       Map<String, String> data, boolean dataOnlyAndroid) {
-        if (fcmToken == null || fcmToken.isBlank()) return;
+        if (fcmToken == null || fcmToken.isBlank()) return false;
         if (FirebaseApp.getApps().isEmpty()) {
             log.warn("[FCM] Firebase 미초기화 상태 — 푸시 전송 불가: {}", title);
-            return;
+            return false;
         }
 
         try {
@@ -67,9 +67,11 @@ public class FcmService {
             Message message = builder.build();
 
             String response = FirebaseMessaging.getInstance().send(message);
-            log.info("FCM 전송 성공 [{}]: {}", channel.channelId, response);
+            log.info("FCM 접수 [{}] encounterId={} messageId={}", channel.channelId, data.get("encounterId"), response);
+            return true;
         } catch (Exception e) {
-            log.warn("FCM 전송 실패 [{}]: {}", title, e.getMessage());
+            log.warn("FCM 전송 실패 [{}] encounterId={} type={}", channel.channelId, data.get("encounterId"), e.getClass().getSimpleName());
+            return false;
         }
     }
 
