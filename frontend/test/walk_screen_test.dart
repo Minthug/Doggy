@@ -194,6 +194,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('기록된 경로가 있어도 위치 끊김과 재시도 안내를 숨기지 않는다', (tester) async {
+    for (final status in [
+      LocationTrackingStatus.serviceDisabled,
+      LocationTrackingStatus.error,
+      LocationTrackingStatus.timedOut,
+    ]) {
+      await tester.pumpWidget(
+        KeyedSubtree(
+          key: ValueKey(status),
+          child: _screen(
+            WalkState(
+              status: WalkStatus.inProgress,
+              locationTrackingStatus: status,
+              points: [
+                WalkPoint(
+                  lat: 37,
+                  lng: 127,
+                  recordedAt: DateTime(2026, 12, 17),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.text('산책 경로를 기록하고 있어요'), findsNothing);
+      expect(find.text('다시 시도'), findsOneWidget);
+      expect(find.text('위치 설정'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('산책 완료 후 월간 통계를 즉시 다시 조회한다', (tester) async {
     var monthlyLoads = 0;
     final initial = WalkState(

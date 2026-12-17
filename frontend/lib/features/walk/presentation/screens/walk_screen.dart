@@ -651,8 +651,7 @@ class _LocationTrackingPanel extends StatelessWidget {
     }
 
     final status = walkState.locationTrackingStatus;
-    if (status == LocationTrackingStatus.tracking ||
-        walkState.points.isNotEmpty) {
+    if (status == LocationTrackingStatus.tracking) {
       return const Text(
         '산책 경로를 기록하고 있어요',
         textAlign: TextAlign.center,
